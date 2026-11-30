@@ -13,7 +13,7 @@
 		// Em produção também é preciso definir os secrets POLICY_AUD e TEAM_DOMAIN.
 		// TEAM_DOMAIN pode ser a URL base do Access ou a URL completa /cdn-cgi/access/certs.
 		// Fora do ambiente de desenvolvimento o worker recusa requisições se o Access não estiver configurado.
-		"DOMAINS": "example.com",
+		"DOMAINS": "gui.dev.br",
 		"EMAIL_ADDRESSES": []
 	},
 	"send_email": [
