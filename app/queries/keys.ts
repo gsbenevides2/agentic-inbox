@@ -15,6 +15,8 @@ export const queryKeys = {
 			["emails", mailboxId, emailId] as const,
 		thread: (mailboxId: string, threadId: string) =>
 			["emails", mailboxId, "thread", threadId] as const,
+		tracking: (mailboxId: string, emailId: string) =>
+			["emails", mailboxId, "tracking", emailId] as const,
 	},
 	folders: {
 		list: (mailboxId: string) => ["folders", mailboxId] as const,
@@ -24,4 +26,5 @@ export const queryKeys = {
 			["search", mailboxId, query, page] as const,
 	},
 	config: ["config"] as const,
+	appSettings: ["app-settings"] as const,
 };

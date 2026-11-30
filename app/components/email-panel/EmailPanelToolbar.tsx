@@ -3,31 +3,35 @@
 //     https://opensource.org/licenses/Apache-2.0
 
 import { Button, Tooltip } from "@cloudflare/kumo";
-import { useEffect, useRef, useState } from "react";
 import {
+	ArchiveIcon,
+	ArrowBendDoubleUpLeftIcon,
 	ArrowBendUpLeftIcon,
 	ArrowBendUpRightIcon,
 	ArrowLeftIcon,
-	ChatCircleIcon,
 	CodeIcon,
 	EnvelopeOpenIcon,
 	EnvelopeSimpleIcon,
 	FolderSimpleIcon,
+	MoonIcon,
 	PaperPlaneTiltIcon,
 	PencilSimpleIcon,
 	StarIcon,
+	SunIcon,
 	TrashIcon,
 	XIcon,
 } from "@phosphor-icons/react";
-import type { Folder, Email } from "~/types";
+import { Folders, getFolderDisplayName } from "shared/folders";
+import { ToolbarPopover } from "~/components/editor/ToolbarPopover";
+import { useEmailTheme } from "~/hooks/useEmailTheme";
+import type { Email, Folder } from "~/types";
 
 interface EmailPanelToolbarProps {
 	email: Email;
-	mailboxId?: string;
 	isDraftFolder: boolean;
+	isTrash: boolean;
 	isSending: boolean;
 	moveToFolders: Folder[];
-	lastReceivedMessage?: Email;
 	onBack: () => void;
 	onSendDraft: () => void;
 	onEditDraft: () => void;
@@ -41,10 +45,28 @@ interface EmailPanelToolbarProps {
 	onDelete: () => void;
 }
 
+function IconAction({
+	label,
+	icon,
+	onClick,
+	className = "",
+}: {
+	label: string;
+	icon: React.ReactNode;
+	onClick: () => void;
+	className?: string;
+}) {
+	return (
+		<Tooltip content={label} side="bottom" asChild>
+			<Button variant="ghost" shape="square" size="sm" icon={icon} onClick={onClick} aria-label={label} className={className} />
+		</Tooltip>
+	);
+}
+
 export default function EmailPanelToolbar({
 	email,
-	mailboxId,
 	isDraftFolder,
+	isTrash,
 	isSending,
 	moveToFolders,
 	onBack,
@@ -59,183 +81,86 @@ export default function EmailPanelToolbar({
 	onViewSource,
 	onDelete,
 }: EmailPanelToolbarProps) {
+	const { theme, toggle } = useEmailTheme();
+
 	return (
-		<div className="flex items-center gap-1 px-3 py-2 border-b border-kumo-line shrink-0 md:px-4">
-			<Button
-				variant="ghost"
-				shape="square"
-				size="sm"
-				icon={<ArrowLeftIcon size={18} />}
-				onClick={onBack}
-				aria-label="Back to list"
-				className="md:hidden shrink-0"
-			/>
+		<div className="flex h-14 shrink-0 items-center gap-1 border-b border-kumo-line px-2 md:px-3">
+			<IconAction label="Voltar" icon={<ArrowLeftIcon size={18} />} onClick={onBack} className="shrink-0 md:hidden" />
 
 			{isDraftFolder ? (
-				<>
-					<Button
-						variant="primary"
-						size="sm"
-						icon={<PaperPlaneTiltIcon size={16} />}
-						onClick={onSendDraft}
-						loading={isSending}
-					>
-						{isSending ? "Sending..." : "Send"}
+				<div className="flex items-center gap-1.5">
+					<Button variant="primary" size="sm" icon={<PaperPlaneTiltIcon size={15} weight="fill" />} onClick={onSendDraft} loading={isSending}>
+						{isSending ? "Enviando…" : "Enviar"}
 					</Button>
-					<Button
-						variant="secondary"
-						size="sm"
-						icon={<PencilSimpleIcon size={16} />}
-						onClick={onEditDraft}
-					>
-						Edit
+					<Button variant="secondary" size="sm" icon={<PencilSimpleIcon size={15} />} onClick={onEditDraft}>
+						Editar
 					</Button>
-				</>
+				</div>
 			) : (
 				<>
-					<Tooltip content="Reply" side="bottom" asChild>
-						<Button
-							variant="ghost"
-							shape="square"
-							size="sm"
-							icon={<ArrowBendUpLeftIcon size={18} />}
-							onClick={onReply}
-							aria-label="Reply"
-						/>
-					</Tooltip>
-					<Tooltip content="Reply All" side="bottom" asChild>
-						<Button
-							variant="ghost"
-							shape="square"
-							size="sm"
-							icon={<ChatCircleIcon size={18} />}
-							onClick={onReplyAll}
-							aria-label="Reply All"
-						/>
-					</Tooltip>
-					<Tooltip content="Forward" side="bottom" asChild>
-						<Button
-							variant="ghost"
-							shape="square"
-							size="sm"
-							icon={<ArrowBendUpRightIcon size={18} />}
-							onClick={onForward}
-							aria-label="Forward"
-						/>
-					</Tooltip>
+					<IconAction label="Responder" icon={<ArrowBendUpLeftIcon size={18} />} onClick={onReply} />
+					<IconAction label="Responder a todos" icon={<ArrowBendDoubleUpLeftIcon size={18} />} onClick={onReplyAll} />
+					<IconAction label="Encaminhar" icon={<ArrowBendUpRightIcon size={18} />} onClick={onForward} />
 				</>
 			)}
 
-			<div className="h-5 w-px bg-kumo-fill mx-0.5" />
+			<div className="mx-1 h-5 w-px bg-kumo-line" />
 
-			<Tooltip content={email.starred ? "Unstar" : "Star"} side="bottom" asChild>
-				<Button
-					variant="ghost"
-					shape="square"
-					size="sm"
-					icon={
-						<StarIcon
-							size={18}
-							weight={email.starred ? "fill" : "regular"}
-							className={email.starred ? "text-kumo-warning" : ""}
-						/>
-					}
-					onClick={onToggleStar}
-					aria-label={email.starred ? "Unstar" : "Star"}
-				/>
-			</Tooltip>
+			{!isDraftFolder && email.folder_id !== Folders.ARCHIVE && (
+				<IconAction label="Arquivar" icon={<ArchiveIcon size={18} />} onClick={() => onMove(Folders.ARCHIVE)} />
+			)}
+			<IconAction
+				label={email.starred ? "Remover estrela" : "Marcar com estrela"}
+				icon={<StarIcon size={18} weight={email.starred ? "fill" : "regular"} className={email.starred ? "text-kumo-warning" : ""} />}
+				onClick={onToggleStar}
+			/>
+			<IconAction
+				label={email.read ? "Marcar como não lido" : "Marcar como lido"}
+				icon={email.read ? <EnvelopeSimpleIcon size={18} /> : <EnvelopeOpenIcon size={18} />}
+				onClick={onToggleRead}
+			/>
 
-			<Tooltip content={email.read ? "Mark as unread" : "Mark as read"} side="bottom" asChild>
-				<Button
-					variant="ghost"
-					shape="square"
-					size="sm"
-					icon={email.read ? <EnvelopeSimpleIcon size={18} /> : <EnvelopeOpenIcon size={18} />}
-					onClick={onToggleRead}
-					aria-label={email.read ? "Mark as unread" : "Mark as read"}
-				/>
-			</Tooltip>
-
-			<MoveToFolderMenu folders={moveToFolders} onMove={onMove} />
+			<ToolbarPopover
+				width={200}
+				trigger={({ toggle: open }) => (
+					<IconAction label="Mover para…" icon={<FolderSimpleIcon size={18} />} onClick={open} />
+				)}
+			>
+				{(close) => (
+					<div>
+						<div className="px-2 pb-1.5 pt-0.5 text-[11px] font-semibold uppercase tracking-wider text-kumo-inactive">Mover para</div>
+						{moveToFolders.map((f) => (
+							<button
+								key={f.id}
+								type="button"
+								className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-kumo-default hover:bg-kumo-tint"
+								onClick={() => {
+									onMove(f.id);
+									close();
+								}}
+							>
+								<FolderSimpleIcon size={14} className="text-kumo-subtle" />
+								{Object.values(Folders).includes(f.id as never) ? getFolderDisplayName(f.id) : f.name}
+							</button>
+						))}
+					</div>
+				)}
+			</ToolbarPopover>
 
 			<div className="ml-auto flex items-center gap-0.5">
-				<Tooltip content="View source" side="bottom" asChild>
-					<Button
-						variant="ghost"
-						shape="square"
-						size="sm"
-						icon={<CodeIcon size={18} />}
-						onClick={onViewSource}
-						aria-label="View source"
-					/>
-				</Tooltip>
-				<Tooltip content="Delete" side="bottom" asChild>
-					<Button
-						variant="ghost"
-						shape="square"
-						size="sm"
-						icon={<TrashIcon size={18} />}
-						onClick={onDelete}
-						aria-label="Delete"
-					/>
-				</Tooltip>
-				<Tooltip content="Close" side="bottom" asChild>
-					<Button
-						variant="ghost"
-						shape="square"
-						size="sm"
-						icon={<XIcon size={18} />}
-						onClick={onBack}
-						aria-label="Close"
-						className="hidden md:inline-flex"
-					/>
-				</Tooltip>
-			</div>
-		</div>
-	);
-}
-
-function MoveToFolderMenu({ folders, onMove }: { folders: Folder[]; onMove: (id: string) => void }) {
-	const [open, setOpen] = useState(false);
-	const ref = useRef<HTMLDivElement>(null);
-
-	useEffect(() => {
-		if (!open) return;
-		const handler = (e: MouseEvent) => {
-			if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-		};
-		document.addEventListener("mousedown", handler);
-		return () => document.removeEventListener("mousedown", handler);
-	}, [open]);
-
-	return (
-		<div ref={ref} className="relative">
-			<Tooltip content="Move to folder" side="bottom" asChild>
-				<Button
-					variant="ghost"
-					shape="square"
-					size="sm"
-					icon={<FolderSimpleIcon size={18} />}
-					onClick={() => setOpen((o) => !o)}
-					aria-label="Move to folder"
+				<IconAction
+					label={theme === "dark" ? "Ver mensagem original (clara)" : "Adaptar mensagem ao tema escuro"}
+					icon={theme === "dark" ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+					onClick={toggle}
 				/>
-			</Tooltip>
-			{open && (
-				<div className="absolute top-full left-0 z-50 mt-1 min-w-[160px] rounded-lg border border-kumo-line bg-kumo-elevated shadow-lg py-1">
-					<div className="px-3 py-1.5 text-xs font-medium text-kumo-subtle">Move to</div>
-					<div className="h-px bg-kumo-line my-1" />
-					{folders.map((f) => (
-						<button
-							key={f.id}
-							type="button"
-							className="w-full text-left px-3 py-1.5 text-sm text-kumo-default hover:bg-kumo-overlay transition-colors"
-							onClick={() => { onMove(f.id); setOpen(false); }}
-						>
-							{f.name}
-						</button>
-					))}
-				</div>
-			)}
+				<IconAction label="Ver cabeçalhos" icon={<CodeIcon size={18} />} onClick={onViewSource} />
+				<IconAction
+					label={isTrash ? "Excluir definitivamente" : isDraftFolder ? "Descartar rascunho" : "Mover para a lixeira"}
+					icon={<TrashIcon size={18} />}
+					onClick={onDelete}
+				/>
+				<IconAction label="Fechar" icon={<XIcon size={18} />} onClick={onBack} className="hidden md:inline-flex" />
+			</div>
 		</div>
 	);
 }

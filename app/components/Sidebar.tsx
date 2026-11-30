@@ -2,72 +2,79 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
-import { Badge, Button, Dialog, Input, Tooltip } from "@cloudflare/kumo";
+import { Button, Input, Tooltip } from "@cloudflare/kumo";
 import {
 	ArchiveIcon,
-	CaretLeftIcon,
-	FileIcon,
-	FolderIcon,
+	CaretUpDownIcon,
+	FileDashedIcon,
+	FolderSimpleIcon,
+	FolderSimplePlusIcon,
+	GearSixIcon,
 	PaperPlaneTiltIcon,
-	PencilSimpleIcon,
+	PencilSimpleLineIcon,
 	PlusIcon,
 	TrashIcon,
 	TrayIcon,
 } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { NavLink, useNavigate, useParams } from "react-router";
-import { Folders, SYSTEM_FOLDER_IDS } from "shared/folders";
+import { Folders, SYSTEM_FOLDER_IDS, getFolderDisplayName } from "shared/folders";
+import Avatar from "~/components/ui/Avatar";
+import Modal from "~/components/ui/Modal";
 import { useCreateFolder, useFolders } from "~/queries/folders";
 import { useMailbox } from "~/queries/mailboxes";
 import { useUIStore } from "~/hooks/useUIStore";
 
 const FOLDER_ICONS: Record<string, React.ReactNode> = {
-	[Folders.INBOX]: <TrayIcon size={18} weight="regular" />,
-	[Folders.SENT]: <PaperPlaneTiltIcon size={18} weight="regular" />,
-	[Folders.DRAFT]: <FileIcon size={18} weight="regular" />,
-	[Folders.ARCHIVE]: <ArchiveIcon size={18} weight="regular" />,
-	[Folders.TRASH]: <TrashIcon size={18} weight="regular" />,
+	[Folders.INBOX]: <TrayIcon size={18} />,
+	[Folders.SENT]: <PaperPlaneTiltIcon size={18} />,
+	[Folders.DRAFT]: <FileDashedIcon size={18} />,
+	[Folders.ARCHIVE]: <ArchiveIcon size={18} />,
+	[Folders.TRASH]: <TrashIcon size={18} />,
 };
 
-const SYSTEM_FOLDER_LINKS = [
-	{ id: Folders.INBOX, label: "Inbox" },
-	{ id: Folders.SENT, label: "Sent" },
-	{ id: Folders.DRAFT, label: "Drafts" },
-	{ id: Folders.ARCHIVE, label: "Archive" },
-	{ id: Folders.TRASH, label: "Trash" },
-];
-
-interface FolderLinkProps {
+interface NavItemProps {
 	to: string;
 	icon: React.ReactNode;
 	label: string;
-	unreadCount?: number;
+	count?: number;
 	onClick?: () => void;
+	end?: boolean;
 }
 
-function FolderLink({
-	to,
-	icon,
-	label,
-	unreadCount,
-	onClick,
-}: FolderLinkProps) {
+function NavItem({ to, icon, label, count, onClick, end }: NavItemProps) {
 	return (
 		<NavLink
 			to={to}
+			end={end}
 			onClick={onClick}
 			className={({ isActive }) =>
-				`flex items-center gap-3 py-2 px-3 rounded-md text-sm transition-colors ${
+				`group relative flex h-9 items-center gap-3 rounded-lg px-3 text-[13.5px] no-underline transition-colors ${
 					isActive
-						? "bg-kumo-fill font-semibold text-kumo-default"
-						: "text-kumo-strong hover:bg-kumo-tint"
+						? "bg-kumo-fill font-medium text-kumo-default"
+						: "text-kumo-strong hover:bg-kumo-tint hover:text-kumo-default"
 				}`
 			}
 		>
-			<span className="shrink-0">{icon}</span>
-			<span className="truncate flex-1">{label}</span>
-			{unreadCount != null && unreadCount > 0 && (
-				<Badge variant="secondary">{unreadCount}</Badge>
+			{({ isActive }) => (
+				<>
+					{isActive && (
+						<span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-kumo-brand" />
+					)}
+					<span className={`shrink-0 ${isActive ? "text-kumo-brand" : "text-kumo-subtle group-hover:text-kumo-strong"}`}>
+						{icon}
+					</span>
+					<span className="flex-1 truncate">{label}</span>
+					{count != null && count > 0 && (
+						<span
+							className={`min-w-[22px] rounded-full px-1.5 py-px text-center text-[11px] font-semibold tabular-nums ${
+								isActive ? "bg-kumo-brand text-white" : "bg-kumo-fill text-kumo-strong"
+							}`}
+						>
+							{count > 999 ? "999+" : count}
+						</span>
+					)}
+				</>
 			)}
 		</NavLink>
 	);
@@ -82,183 +89,168 @@ export default function Sidebar() {
 	const { data: currentMailbox } = useMailbox(mailboxId);
 	const [isCreateFolderOpen, setIsCreateFolderOpen] = useState(false);
 	const [newFolderName, setNewFolderName] = useState("");
+	const [folderError, setFolderError] = useState<string | null>(null);
 
 	const customFolders = useMemo(
-		() =>
-			folders.filter((f) => !(SYSTEM_FOLDER_IDS as readonly string[]).includes(f.id)),
+		() => folders.filter((f) => !(SYSTEM_FOLDER_IDS as readonly string[]).includes(f.id) && f.id !== Folders.SPAM),
 		[folders],
 	);
 
-	const getUnreadCount = (folderId: string) => {
-		const found = folders.find((f) => f.id === folderId);
-		return found?.unreadCount || 0;
-	};
+	const getUnreadCount = (folderId: string) => folders.find((f) => f.id === folderId)?.unreadCount || 0;
 
-	const handleCreateFolder = (e: React.FormEvent) => {
+	const handleCreateFolder = async (e: React.FormEvent) => {
 		e.preventDefault();
-		if (newFolderName.trim() && mailboxId) {
-			createFolderMutation.mutate({ mailboxId, name: newFolderName.trim() });
+		const name = newFolderName.trim();
+		if (!name || !mailboxId) return;
+		setFolderError(null);
+		try {
+			await createFolderMutation.mutateAsync({ mailboxId, name });
 			setNewFolderName("");
 			setIsCreateFolderOpen(false);
+		} catch (err) {
+			setFolderError(err instanceof Error ? err.message : "Não foi possível criar a pasta.");
 		}
 	};
 
 	const displayName = useMemo(() => {
-		if (!currentMailbox) return mailboxId?.split("@")[0] || "Mailbox";
-		// Prefer settings.fromName > name > local part of email
-		if (currentMailbox.settings?.fromName) {
-			return currentMailbox.settings.fromName;
-		}
-		if (currentMailbox.name && currentMailbox.name !== currentMailbox.email) {
-			return currentMailbox.name;
-		}
-		return currentMailbox.email.split("@")[0] || currentMailbox.name;
+		if (currentMailbox?.settings?.fromName) return currentMailbox.settings.fromName;
+		return (currentMailbox?.email || mailboxId || "Caixa").split("@")[0];
 	}, [currentMailbox, mailboxId]);
 
-	const handleNavClick = () => {
-		// Close mobile sidebar on navigation
-		closeSidebar();
-	};
+	const email = currentMailbox?.email || mailboxId || "";
+	const base = `/mailbox/${mailboxId}`;
 
 	return (
-		<aside className="h-full w-64 bg-kumo-recessed flex flex-col shrink-0 border-r border-kumo-line">
-			{/* Back + identity */}
-			<div className="px-4 pt-4 pb-1">
+		<aside className="flex h-full w-[264px] shrink-0 flex-col bg-kumo-surface md:bg-transparent">
+			{/* Identidade da caixa / troca de caixa */}
+			<div className="px-3 pt-3">
 				<button
 					type="button"
 					onClick={() => {
 						navigate("/");
 						closeSidebar();
 					}}
-					className="flex items-center gap-1.5 text-kumo-subtle text-sm hover:text-kumo-default transition-colors mb-2.5 cursor-pointer bg-transparent border-0 p-0"
+					className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent p-2 text-left transition-colors hover:bg-kumo-tint"
+					title="Trocar de caixa"
 				>
-					<CaretLeftIcon size={14} />
-					<span>Mailboxes</span>
+					<Avatar name={displayName} size="md" />
+					<div className="min-w-0 flex-1">
+						<div className="truncate text-sm font-semibold text-kumo-default">{displayName}</div>
+						<div className="truncate text-xs text-kumo-subtle">{email}</div>
+					</div>
+					<CaretUpDownIcon size={16} className="shrink-0 text-kumo-inactive group-hover:text-kumo-strong" />
 				</button>
-				<div className="px-1">
-					<div className="text-base font-semibold text-kumo-default truncate">
-						{displayName}
-					</div>
-					<div className="text-sm text-kumo-subtle truncate mt-0.5">
-						{currentMailbox?.email || mailboxId}
-					</div>
-				</div>
 			</div>
 
-			{/* Compose */}
-			<div className="px-3 py-3">
+			{/* Escrever */}
+			<div className="px-3 pb-2 pt-3">
 				<Button
 					variant="primary"
-					icon={<PencilSimpleIcon size={16} />}
+					icon={<PencilSimpleLineIcon size={17} weight="bold" />}
 					onClick={() => startCompose()}
-					className="w-full"
+					className="h-10 w-full justify-center rounded-xl text-sm font-semibold shadow-lg shadow-kumo-brand/20"
 				>
-					Compose
+					Escrever
 				</Button>
 			</div>
 
-			{/* Navigation */}
-			<nav className="flex-1 overflow-y-auto px-2 space-y-0.5">
-				{SYSTEM_FOLDER_LINKS.map((folder) => (
-					<FolderLink
-						key={folder.id}
-						to={`/mailbox/${mailboxId}/emails/${folder.id}`}
-						icon={FOLDER_ICONS[folder.id]}
-						label={folder.label}
-						unreadCount={getUnreadCount(folder.id)}
-						onClick={handleNavClick}
+			<nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pt-2">
+				{SYSTEM_FOLDER_IDS.map((id) => (
+					<NavItem
+						key={id}
+						to={`${base}/emails/${id}`}
+						icon={FOLDER_ICONS[id]}
+						label={getFolderDisplayName(id)}
+						count={id === Folders.SENT || id === Folders.TRASH ? 0 : getUnreadCount(id)}
+						onClick={closeSidebar}
 					/>
 				))}
 
-				{/* Custom folders */}
-				{customFolders.length > 0 && (
-					<div className="pt-5">
-						<div className="flex items-center justify-between px-3 mb-1.5">
-							<span className="text-xs uppercase tracking-wider font-semibold text-kumo-subtle">
-								Folders
-							</span>
-							<Tooltip content="New folder" asChild>
-								<Button
-									variant="ghost"
-									shape="square"
-									size="sm"
-									icon={<PlusIcon size={16} />}
-									onClick={() => setIsCreateFolderOpen(true)}
-									aria-label="Create new folder"
-								/>
-							</Tooltip>
-						</div>
-						{customFolders.map((folder) => (
-							<FolderLink
-								key={folder.id}
-								to={`/mailbox/${mailboxId}/emails/${folder.id}`}
-								icon={<FolderIcon size={18} />}
-								label={folder.name}
-								unreadCount={folder.unreadCount}
-								onClick={handleNavClick}
+				<div className="pt-6">
+					<div className="mb-1 flex items-center justify-between pl-3 pr-1">
+						<span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-kumo-inactive">
+							Pastas
+						</span>
+						<Tooltip content="Nova pasta" asChild>
+							<Button
+								variant="ghost"
+								shape="square"
+								size="sm"
+								icon={<PlusIcon size={14} />}
+								onClick={() => setIsCreateFolderOpen(true)}
+								aria-label="Criar nova pasta"
 							/>
-						))}
+						</Tooltip>
 					</div>
-				)}
-
-				{/* Add folder button when no custom folders */}
-				{customFolders.length === 0 && (
-					<div className="pt-5">
-						<div className="flex items-center justify-between px-3 mb-1.5">
-							<span className="text-xs uppercase tracking-wider font-semibold text-kumo-subtle">
-								Folders
-							</span>
-							<Tooltip content="New folder" asChild>
-								<Button
-									variant="ghost"
-									shape="square"
-									size="sm"
-									icon={<PlusIcon size={16} />}
-									onClick={() => setIsCreateFolderOpen(true)}
-									aria-label="Create new folder"
-								/>
-							</Tooltip>
-						</div>
-					</div>
-				)}
+					{customFolders.length === 0 ? (
+						<button
+							type="button"
+							onClick={() => setIsCreateFolderOpen(true)}
+							className="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-dashed border-kumo-line bg-transparent px-3 py-2 text-left text-xs text-kumo-subtle transition-colors hover:border-kumo-interact hover:text-kumo-strong"
+						>
+							<FolderSimplePlusIcon size={16} />
+							Organize e-mails em pastas
+						</button>
+					) : (
+						customFolders.map((folder) => (
+							<NavItem
+								key={folder.id}
+								to={`${base}/emails/${folder.id}`}
+								icon={<FolderSimpleIcon size={18} />}
+								label={folder.name}
+								count={folder.unreadCount}
+								onClick={closeSidebar}
+							/>
+						))
+					)}
+				</div>
 			</nav>
 
-			{/* Create folder dialog */}
-			<Dialog.Root
+			<div className="border-t border-kumo-line px-3 py-3">
+				<NavItem
+					to={`${base}/settings`}
+					icon={<GearSixIcon size={18} />}
+					label="Configurações"
+					onClick={closeSidebar}
+				/>
+			</div>
+
+			<Modal
 				open={isCreateFolderOpen}
-				onOpenChange={setIsCreateFolderOpen}
+				onOpenChange={(open) => {
+					setIsCreateFolderOpen(open);
+					if (!open) setFolderError(null);
+				}}
+				icon={<FolderSimplePlusIcon size={20} weight="duotone" />}
+				title="Nova pasta"
+				description="Crie uma pasta para organizar seus e-mails."
+				onSubmit={handleCreateFolder}
+				footer={
+					<>
+						<Button type="button" variant="secondary" onClick={() => setIsCreateFolderOpen(false)}>
+							Cancelar
+						</Button>
+						<Button
+							type="submit"
+							variant="primary"
+							disabled={!newFolderName.trim()}
+							loading={createFolderMutation.isPending}
+						>
+							Criar pasta
+						</Button>
+					</>
+				}
 			>
-				<Dialog size="sm" className="p-6">
-					<Dialog.Title className="text-base font-semibold mb-4">
-						Create folder
-					</Dialog.Title>
-					<form onSubmit={handleCreateFolder} className="space-y-4">
-						<Input
-							label="Folder name"
-							placeholder="e.g. Projects"
-							value={newFolderName}
-							onChange={(e) => setNewFolderName(e.target.value)}
-							required
-						/>
-						<div className="flex justify-end gap-2">
-							<Dialog.Close
-								render={(props) => (
-									<Button {...props} variant="secondary">
-										Cancel
-									</Button>
-								)}
-							/>
-							<Button
-								type="submit"
-								variant="primary"
-								disabled={!newFolderName.trim()}
-							>
-								Create
-							</Button>
-						</div>
-					</form>
-				</Dialog>
-			</Dialog.Root>
+				<Input
+					label="Nome da pasta"
+					placeholder="Ex.: Projetos, Financeiro, Viagens"
+					value={newFolderName}
+					onChange={(e) => setNewFolderName(e.target.value)}
+					autoFocus
+					required
+				/>
+				{folderError && <p className="mt-2 text-xs text-kumo-danger">{folderError}</p>}
+			</Modal>
 		</aside>
 	);
 }

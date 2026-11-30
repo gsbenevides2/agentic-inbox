@@ -10,17 +10,18 @@ import * as schema from "../db/schema";
 import { Folders } from "../../shared/folders";
 import type { Env } from "../types";
 import { applyMigrations, mailboxMigrations } from "./migrations";
+import type { EmailTracking } from "../../shared/settings";
 
 /**
  * SQL expression to normalize email subjects by stripping common
- * reply/forward prefixes (Re:, Fwd:, FW:, AW:, WG:, Réf:, SV:).
+ * reply/forward prefixes (Re:, Fwd:, FW:, AW:, WG:, Réf:, SV:, Enc:, Res:).
  * Used for conversation grouping. Hardcoded to the `subject` column.
  */
 const NORMALIZED_SUBJECT_SQL = `LOWER(TRIM(
-	REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
+	REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
 		LOWER(subject),
 		'aw: ', ''), 'wg: ', ''), 'réf: ', ''), 'sv: ', ''),
-		're: ', ''), 'fwd: ', ''), 'fw: ', '')
+		're: ', ''), 'fwd: ', ''), 'fw: ', ''), 'enc: ', ''), 'res: ', '')
 ))`;
 
 const ALLOWED_SORT_COLUMNS = [
@@ -357,6 +358,7 @@ export class MailboxDO extends DurableObject<Env> {
 				lif.in_reply_to, lif.email_references,
 				SUBSTR(lif.body, 1, 300) as snippet,
 				cs.thread_count, cs.thread_unread_count, cs.participants,
+				tr.delivery_status, tr.track_opens, tr.open_count,
 				CASE WHEN lmc.folder_id != (SELECT id FROM folders WHERE name = 'sent' LIMIT 1)
 					AND lmc.folder_id != (SELECT id FROM folders WHERE name = 'draft' LIMIT 1)
 					AND cs.thread_read_count > 0
@@ -366,6 +368,7 @@ export class MailboxDO extends DurableObject<Env> {
 			JOIN conversation_stats cs ON lif.conversation_id = cs.conversation_id
 			LEFT JOIN latest_message_per_conversation lmc
 				ON lmc.conversation_id = lif.conversation_id AND lmc.rn = 1
+			LEFT JOIN email_tracking tr ON tr.email_id = lif.id
 			WHERE lif.rn = 1
 			ORDER BY lif.date DESC
 			LIMIT ?2 OFFSET ?3`,
@@ -382,6 +385,9 @@ export class MailboxDO extends DurableObject<Env> {
 			participants: row.participants || row.sender,
 			needs_reply: !!row.needs_reply,
 			has_draft: !!row.has_draft,
+			track_opens: !!row.track_opens,
+			open_count: row.open_count ?? 0,
+			delivery_status: row.delivery_status ?? null,
 		}));
 	}
 
@@ -552,6 +558,8 @@ export class MailboxDO extends DurableObject<Env> {
 			.where(eq(schema.attachments.email_id, id))
 			.all();
 
+		this.ctx.storage.sql.exec(`DELETE FROM email_open_events WHERE email_id = ?`, id);
+		this.ctx.storage.sql.exec(`DELETE FROM email_tracking WHERE email_id = ?`, id);
 		this.db
 			.delete(schema.emails)
 			.where(eq(schema.emails.id, id))
@@ -741,7 +749,7 @@ export class MailboxDO extends DurableObject<Env> {
 
 	async findThreadBySubject(subject: string, senderAddress?: string): Promise<string | null> {
 		const normalized = subject
-			.replace(/^(?:(?:re|fwd?|fw|aw|wg|r[eé]f|sv)\s*:\s*)+/i, "")
+			.replace(/^(?:(?:re|res|enc|fwd?|fw|aw|wg|r[eé]f|sv)\s*:\s*)+/i, "")
 			.trim()
 			.toLowerCase();
 
@@ -764,7 +772,7 @@ export class MailboxDO extends DurableObject<Env> {
 
 		for (const row of result) {
 			const rowSubject = String((row as any).subject || "")
-				.replace(/^(?:(?:re|fwd?|fw|aw|wg|r[eé]f|sv)\s*:\s*)+/i, "")
+				.replace(/^(?:(?:re|res|enc|fwd?|fw|aw|wg|r[eé]f|sv)\s*:\s*)+/i, "")
 				.trim()
 				.toLowerCase();
 			if (rowSubject !== normalized) continue;
@@ -799,7 +807,7 @@ export class MailboxDO extends DurableObject<Env> {
 		)][0] as { cnt: number } | undefined;
 
 		if ((hourRow?.cnt ?? 0) >= 20) {
-			return "Rate limit exceeded: max 20 emails per hour per mailbox";
+			return "Limite de envio atingido: no máximo 20 e-mails por hora por caixa.";
 		}
 
 		const dayRow = [...this.ctx.storage.sql.exec(
@@ -810,10 +818,163 @@ export class MailboxDO extends DurableObject<Env> {
 		)][0] as { cnt: number } | undefined;
 
 		if ((dayRow?.cnt ?? 0) >= 100) {
-			return "Rate limit exceeded: max 100 emails per day per mailbox";
+			return "Limite de envio atingido: no máximo 100 e-mails por dia por caixa.";
 		}
 
 		return null;
+	}
+
+	// ── Delivery status & open tracking (raw SQL) ─────────────────
+
+	/** Cria o registro de rastreamento de um e-mail enviado (antes do envio). */
+	async createTracking(
+		emailId: string,
+		data: { token: string | null; recipient: string; messageId: string | null; trackOpens: boolean },
+	) {
+		this.ctx.storage.sql.exec(
+			`INSERT OR REPLACE INTO email_tracking
+				(email_id, token, recipient, message_id, track_opens, delivery_status, created_at)
+			 VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)`,
+			emailId,
+			data.token,
+			data.recipient,
+			data.messageId,
+			data.trackOpens ? 1 : 0,
+			new Date().toISOString(),
+		);
+	}
+
+	/** Registra o resultado da chamada de envio ao Cloudflare Email Service. */
+	async setDeliveryResult(
+		emailId: string,
+		result:
+			| { status: "sent"; providerMessageId: string | null }
+			| { status: "failed"; errorCode: string | null; errorMessage: string },
+	) {
+		if (result.status === "sent") {
+			this.ctx.storage.sql.exec(
+				`UPDATE email_tracking
+				 SET delivery_status = 'sent', provider_message_id = ?2, sent_at = ?3,
+				     error_code = NULL, error_message = NULL
+				 WHERE email_id = ?1`,
+				emailId,
+				result.providerMessageId,
+				new Date().toISOString(),
+			);
+		} else {
+			this.ctx.storage.sql.exec(
+				`UPDATE email_tracking
+				 SET delivery_status = 'failed', error_code = ?2, error_message = ?3
+				 WHERE email_id = ?1`,
+				emailId,
+				result.errorCode,
+				result.errorMessage,
+			);
+		}
+	}
+
+	/**
+	 * Registra uma abertura (requisição ao pixel). Aberturas logo após o envio
+	 * ou vindas de robôs/scanners são guardadas como "suspeitas" e não contam.
+	 */
+	async recordOpen(
+		token: string,
+		data: { userAgent: string | null; country: string | null; isBot: boolean },
+	): Promise<
+		| null
+		| { emailId: string; counted: boolean; isFirst: boolean; openCount: number; recipient: string; subject: string }
+	> {
+		const row = [
+			...this.ctx.storage.sql.exec(
+				`SELECT t.email_id, t.recipient, t.sent_at, t.created_at, t.open_count, t.track_opens, e.subject
+				 FROM email_tracking t JOIN emails e ON e.id = t.email_id
+				 WHERE t.token = ?1`,
+				token,
+			),
+		][0] as
+			| { email_id: string; recipient: string | null; sent_at: string | null; created_at: string; open_count: number; track_opens: number; subject: string | null }
+			| undefined;
+		if (!row || !row.track_opens) return null;
+
+		const now = new Date();
+		const sentAt = new Date(row.sent_at || row.created_at).getTime();
+		// Scanners de segurança e pré-carregamento costumam buscar o pixel
+		// segundos depois do envio — não contamos isso como abertura real.
+		const tooSoon = Number.isFinite(sentAt) && now.getTime() - sentAt < 10_000;
+		const suspicious = tooSoon || data.isBot;
+
+		this.ctx.storage.sql.exec(
+			`INSERT INTO email_open_events (email_id, opened_at, user_agent, country, suspicious)
+			 VALUES (?1, ?2, ?3, ?4, ?5)`,
+			row.email_id,
+			now.toISOString(),
+			data.userAgent?.slice(0, 500) ?? null,
+			data.country,
+			suspicious ? 1 : 0,
+		);
+
+		// Mantém no máximo os 200 eventos mais recentes por e-mail.
+		this.ctx.storage.sql.exec(
+			`DELETE FROM email_open_events WHERE email_id = ?1 AND id NOT IN (
+				SELECT id FROM email_open_events WHERE email_id = ?1 ORDER BY id DESC LIMIT 200
+			)`,
+			row.email_id,
+		);
+
+		if (suspicious) {
+			return {
+				emailId: row.email_id,
+				counted: false,
+				isFirst: false,
+				openCount: row.open_count,
+				recipient: row.recipient || "",
+				subject: row.subject || "",
+			};
+		}
+
+		const isFirst = row.open_count === 0;
+		this.ctx.storage.sql.exec(
+			`UPDATE email_tracking
+			 SET open_count = open_count + 1,
+			     first_opened_at = COALESCE(first_opened_at, ?2),
+			     last_opened_at = ?2
+			 WHERE email_id = ?1`,
+			row.email_id,
+			now.toISOString(),
+		);
+
+		return {
+			emailId: row.email_id,
+			counted: true,
+			isFirst,
+			openCount: row.open_count + 1,
+			recipient: row.recipient || "",
+			subject: row.subject || "",
+		};
+	}
+
+	/** Retorna o status de entrega/abertura de um e-mail enviado, com os eventos. */
+	async getTracking(emailId: string): Promise<EmailTracking | null> {
+		const row = [
+			...this.ctx.storage.sql.exec(
+				`SELECT email_id, recipient, track_opens, delivery_status, provider_message_id,
+				        error_code, error_message, created_at, sent_at, open_count,
+				        first_opened_at, last_opened_at
+				 FROM email_tracking WHERE email_id = ?1`,
+				emailId,
+			),
+		][0] as Record<string, any> | undefined;
+		if (!row) return null;
+
+		const events = [
+			...this.ctx.storage.sql.exec(
+				`SELECT id, opened_at, user_agent, country, suspicious
+				 FROM email_open_events WHERE email_id = ?1 ORDER BY id DESC LIMIT 100`,
+				emailId,
+			),
+		].map((e: any) => ({ ...e, suspicious: !!e.suspicious })) as EmailTracking["events"];
+
+		return { ...row, track_opens: !!row.track_opens, events } as EmailTracking;
 	}
 
 	// ── Email creation (Drizzle) ───────────────────────────────────

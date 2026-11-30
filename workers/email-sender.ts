@@ -67,6 +67,7 @@ export async function sendEmail(
 		}));
 	}
 
-	const result = await binding.send(message as any);
-	return { messageId: result.messageId };
+	const result = (await binding.send(message as any)) as EmailSendResult | undefined;
+	// O simulador local pode não retornar resultado; em produção há sempre um messageId.
+	return { messageId: result?.messageId ?? "" };
 }

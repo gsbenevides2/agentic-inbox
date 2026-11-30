@@ -4,79 +4,60 @@
 
 import { useEffect, useRef } from "react";
 import { Outlet, useParams } from "react-router";
-import AgentSidebar from "~/components/AgentSidebar";
-import ComposeEmail from "~/components/ComposeEmail";
 import Header from "~/components/Header";
 import Sidebar from "~/components/Sidebar";
 import { useMailbox } from "~/queries/mailboxes";
 import { useUIStore } from "~/hooks/useUIStore";
+
+export function meta({ params }: { params: { mailboxId?: string } }) {
+	return [{ title: params.mailboxId ? `${params.mailboxId} · Agentic Inbox` : "Agentic Inbox" }];
+}
 
 export default function MailboxRoute() {
 	const { mailboxId } = useParams<{ mailboxId: string }>();
 	// Prefetch mailbox data for child components
 	useMailbox(mailboxId);
 	const prevMailboxIdRef = useRef<string | undefined>(undefined);
-	const {
-		isSidebarOpen,
-		closeSidebar,
-		isAgentPanelOpen,
-		closePanel,
-		closeComposeModal,
-	} = useUIStore();
+	const { isSidebarOpen, closeSidebar, closePanel } = useUIStore();
 
 	useEffect(() => {
-		if (
-			prevMailboxIdRef.current &&
-			mailboxId &&
-			prevMailboxIdRef.current !== mailboxId
-		) {
+		if (prevMailboxIdRef.current && mailboxId && prevMailboxIdRef.current !== mailboxId) {
 			closePanel();
-			closeComposeModal();
 			closeSidebar();
 		}
-
 		prevMailboxIdRef.current = mailboxId;
-	}, [mailboxId, closeComposeModal, closePanel, closeSidebar]);
+	}, [mailboxId, closePanel, closeSidebar]);
 
 	return (
-		<div className="flex h-screen overflow-hidden">
-			{/* Mobile sidebar overlay backdrop */}
+		<div className="flex h-screen overflow-hidden bg-kumo-surface">
+			{/* Fundo escurecido do menu lateral no celular */}
 			{isSidebarOpen && (
 				<div
-					className="fixed inset-0 z-30 bg-black/30 md:hidden"
+					className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm animate-fade-in md:hidden"
 					onClick={closeSidebar}
 					onKeyDown={(e) => e.key === "Escape" && closeSidebar()}
 					role="button"
 					tabIndex={-1}
-					aria-label="Close sidebar"
+					aria-label="Fechar menu"
 				/>
 			)}
 
-			{/* Sidebar: hidden on mobile by default, shown as overlay when open */}
 			<div
-				className={`fixed inset-y-0 left-0 z-40 w-64 transform transition-transform duration-200 ease-in-out md:relative md:translate-x-0 md:z-0 ${
+				className={`fixed inset-y-0 left-0 z-40 w-[264px] transform transition-transform duration-200 ease-out md:relative md:translate-x-0 md:z-0 ${
 					isSidebarOpen ? "translate-x-0" : "-translate-x-full"
 				}`}
 			>
 				<Sidebar />
 			</div>
 
-			{/* Main content */}
-			<div className="flex-1 flex flex-col min-w-0 bg-kumo-base">
-				<Header />
-				<main className="flex-1 overflow-hidden">
-					<Outlet />
-				</main>
-			</div>
-
-			{/* Agent + MCP sidebar -- togglable on desktop */}
-			{isAgentPanelOpen && (
-				<div className="hidden lg:flex w-[380px] shrink-0 border-l border-kumo-line flex-col bg-kumo-base overflow-hidden">
-					<AgentSidebar />
+			<div className="flex min-w-0 flex-1 flex-col md:py-2 md:pr-2">
+				<div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-kumo-base md:rounded-xl md:ring-1 md:ring-kumo-line">
+					<Header />
+					<main className="min-h-0 flex-1 overflow-hidden">
+						<Outlet />
+					</main>
 				</div>
-			)}
-
-			<ComposeEmail />
+			</div>
 		</div>
 	);
 }

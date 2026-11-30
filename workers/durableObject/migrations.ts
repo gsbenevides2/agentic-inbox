@@ -168,4 +168,39 @@ export const mailboxMigrations: Migration[] = [
             CREATE INDEX IF NOT EXISTS idx_emails_folder_date ON emails(folder_id, date DESC);
         `,
 	},
+	{
+		// Status de entrega e rastreamento de abertura dos e-mails enviados.
+		name: "9_add_email_tracking",
+		sql: `
+            CREATE TABLE IF NOT EXISTS email_tracking (
+                email_id TEXT PRIMARY KEY,
+                token TEXT UNIQUE,
+                recipient TEXT,
+                message_id TEXT,
+                track_opens INTEGER NOT NULL DEFAULT 0,
+                delivery_status TEXT NOT NULL DEFAULT 'pending',
+                provider_message_id TEXT,
+                error_code TEXT,
+                error_message TEXT,
+                created_at TEXT NOT NULL,
+                sent_at TEXT,
+                open_count INTEGER NOT NULL DEFAULT 0,
+                first_opened_at TEXT,
+                last_opened_at TEXT,
+                FOREIGN KEY(email_id) REFERENCES emails(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS email_open_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email_id TEXT NOT NULL,
+                opened_at TEXT NOT NULL,
+                user_agent TEXT,
+                country TEXT,
+                suspicious INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY(email_id) REFERENCES email_tracking(email_id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_open_events_email ON email_open_events(email_id);
+        `,
+	},
 ];

@@ -277,3 +277,22 @@ export function useForwardEmail() {
 		onSuccess: (_data, { mailboxId }) => invalidate(mailboxId),
 	});
 }
+
+// ---------- Rastreamento ----------
+
+export function useEmailTracking(
+	mailboxId: string | undefined,
+	emailId: string | undefined,
+	options?: { enabled?: boolean },
+) {
+	return useQuery({
+		queryKey: mailboxId && emailId
+			? queryKeys.emails.tracking(mailboxId, emailId)
+			: ["emails", "_disabled_tracking"],
+		queryFn: ({ signal }) => api.getTracking(mailboxId!, emailId!, { signal }),
+		enabled: !!mailboxId && !!emailId && (options?.enabled ?? true),
+		// Atualiza enquanto o painel estiver aberto (para ver novas aberturas).
+		refetchInterval: (query) => (query.state.status === "error" ? false : 30_000),
+		retry: false,
+	});
+}

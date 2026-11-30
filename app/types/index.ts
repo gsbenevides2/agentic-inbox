@@ -2,6 +2,19 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
+import type {
+	DeliveryStatus,
+	MailboxNotificationSettings,
+	MailboxTrackingSettings,
+} from "shared/settings";
+
+export type {
+	AppSettings,
+	DeliveryStatus,
+	EmailTracking,
+	TrackingOpenEvent,
+} from "shared/settings";
+
 export interface SignatureSettings {
 	enabled: boolean;
 	text: string;
@@ -13,7 +26,8 @@ export interface MailboxSettings {
 	forwarding?: { enabled: boolean; email: string };
 	signature?: SignatureSettings;
 	autoReply?: { enabled: boolean; subject: string; message: string };
-	agentSystemPrompt?: string;
+	notifications?: Partial<MailboxNotificationSettings>;
+	tracking?: Partial<MailboxTrackingSettings>;
 }
 
 export interface Mailbox {
@@ -48,6 +62,11 @@ export interface Email {
 	participants?: string;
 	needs_reply?: boolean;
 	has_draft?: boolean;
+	// Rastreamento (somente na lista de "Enviados")
+	delivery_status?: DeliveryStatus | null;
+	track_opens?: boolean;
+	open_count?: number;
+	folder_name?: string;
 }
 
 export interface Attachment {

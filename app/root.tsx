@@ -77,9 +77,17 @@ const KumoLink = forwardRef<
 
 export function Layout({ children }: { children: React.ReactNode }) {
 	return (
-		<html lang="en">
+		<html lang="pt-BR" data-mode="dark">
 			<head>
 				<meta charSet="UTF-8" />
+				<meta name="theme-color" content="#121318" />
+				<meta name="color-scheme" content="dark" />
+				<link rel="preconnect" href="https://fonts.googleapis.com" />
+				<link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+				<link
+					rel="stylesheet"
+					href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+				/>
 				<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 				<link
 					rel="icon"
@@ -92,7 +100,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 				<Meta />
 				<Links />
 			</head>
-			<body className="bg-kumo-recessed text-kumo-default antialiased">
+			<body className="bg-kumo-surface text-kumo-default antialiased font-sans">
 				{children}
 				<ScrollRestoration />
 				<Scripts />
@@ -103,8 +111,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
 export function HydrateFallback() {
 	return (
-		<div className="flex items-center justify-center h-screen">
+		<div className="flex flex-col items-center justify-center gap-3 h-screen">
 			<Loader size="lg" />
+			<span className="text-sm text-kumo-subtle">Carregando…</span>
 		</div>
 	);
 }
@@ -127,18 +136,17 @@ export default function App() {
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {
-	let title = "Something went wrong";
-	let description = "An unexpected error occurred. Please try again.";
+	let title = "Algo deu errado";
+	let description = "Ocorreu um erro inesperado. Tente novamente.";
 	let status: number | null = null;
 
 	if (isRouteErrorResponse(error)) {
 		status = error.status;
 		if (error.status === 404) {
-			title = "Page not found";
-			description =
-				"The page you're looking for doesn't exist or has been moved.";
+			title = "Página não encontrada";
+			description = "A página que você procura não existe ou foi movida.";
 		} else {
-			title = `Error ${error.status}`;
+			title = `Erro ${error.status}`;
 			description = error.statusText || description;
 		}
 	} else if (error instanceof Error && import.meta.env.DEV) {
@@ -149,7 +157,7 @@ export function ErrorBoundary({ error }: { error: unknown }) {
 		<div className="flex items-center justify-center min-h-screen p-8">
 			<Empty
 				icon={<WarningIcon size={48} className="text-kumo-inactive" />}
-				title={status === 404 ? "404 — Page not found" : title}
+				title={status === 404 ? "404 — Página não encontrada" : title}
 				description={description}
 				contents={
 					<Button
@@ -158,7 +166,7 @@ export function ErrorBoundary({ error }: { error: unknown }) {
 							window.location.href = "/";
 						}}
 					>
-						Go Home
+						Voltar ao início
 					</Button>
 				}
 			/>
