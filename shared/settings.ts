@@ -11,6 +11,13 @@ export type GotifySettings = {
 	url: string;
 	/** Token de aplicativo do Gotify */
 	token: string;
+	/**
+	 * Cabeçalho opcional de autenticação de borda (ex.: Edge-Auth-Token). Necessário
+	 * quando o Gotify fica atrás de um proxy que exige a prova de passagem pelo
+	 * Cloudflare e o Worker está na mesma zona (a requisição não passa pelo edge).
+	 */
+	edgeHeaderName: string;
+	edgeHeaderValue: string;
 	/** Prioridade padrão das mensagens (0–10) */
 	priority: number;
 };
@@ -26,7 +33,7 @@ export type AppSettings = {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
 	publicUrl: "",
-	gotify: { enabled: false, url: "", token: "", priority: 5 },
+	gotify: { enabled: false, url: "", token: "", edgeHeaderName: "", edgeHeaderValue: "", priority: 5 },
 };
 
 export type OpenNotificationMode = "off" | "first" | "all";
@@ -65,6 +72,8 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
 			enabled: Boolean(g.enabled),
 			url: typeof g.url === "string" ? g.url.trim().replace(/\/+$/, "") : "",
 			token: typeof g.token === "string" ? g.token.trim() : "",
+			edgeHeaderName: typeof g.edgeHeaderName === "string" ? g.edgeHeaderName.trim() : "",
+			edgeHeaderValue: typeof g.edgeHeaderValue === "string" ? g.edgeHeaderValue.trim() : "",
 			priority: Number.isFinite(priority) ? Math.min(10, Math.max(0, Math.round(priority))) : 5,
 		},
 	};
@@ -109,4 +118,19 @@ export interface EmailTracking {
 	first_opened_at: string | null;
 	last_opened_at: string | null;
 	events: TrackingOpenEvent[];
+}
+
+/** Nomes de cabeçalho que o app não permite sobrescrever. */
+const RESERVED_HEADERS = new Set(["host", "content-length", "content-type", "x-gotify-key", "connection", "transfer-encoding"]);
+
+/** Valida o cabeçalho de borda; retorna uma mensagem de erro ou null. */
+export function validateEdgeHeader(g: Pick<GotifySettings, "edgeHeaderName" | "edgeHeaderValue">): string | null {
+	const name = g.edgeHeaderName;
+	const value = g.edgeHeaderValue;
+	if (!name && !value) return null;
+	if (!name || !value) return "Informe o nome e o valor do cabeçalho de autenticação, ou deixe os dois vazios.";
+	if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/.test(name)) return "Nome de cabeçalho inválido (use letras, números e hífen).";
+	if (RESERVED_HEADERS.has(name.toLowerCase())) return `O cabeçalho "${name}" é reservado e não pode ser usado.`;
+	if (/[\r\n\0]/.test(value) || value.length > 2048) return "Valor de cabeçalho inválido.";
+	return null;
 }

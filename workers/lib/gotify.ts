@@ -50,6 +50,8 @@ export async function sendGotify(cfg: GotifySettings, msg: GotifyMessage): Promi
 			headers: {
 				"Content-Type": "application/json",
 				"X-Gotify-Key": cfg.token,
+				// Prova de borda exigida pelo proxy do Gotify (opcional).
+				...(cfg.edgeHeaderName && cfg.edgeHeaderValue ? { [cfg.edgeHeaderName]: cfg.edgeHeaderValue } : {}),
 			},
 			body: JSON.stringify({
 				title: msg.title,
@@ -140,6 +142,11 @@ async function describeGotifyError(res: Response): Promise<string> {
 
 	const snippet = responseSnippet(body);
 	const snippetSuffix = snippet ? ` Resposta: "${snippet}"` : "";
+
+	// 403 em texto simples, sem JSON do Gotify: quase sempre o proxy na frente do Gotify.
+	if (status === 403 && !isCloudflare) {
+		return `Um proxy na frente do Gotify recusou a requisição (403). Se ele exige um cabeçalho de autenticação de borda (ex.: Edge-Auth-Token), preencha-o nas configurações do Gotify.${raySuffix}${snippetSuffix}`;
+	}
 
 	if (isCloudflare) {
 		const reason = cfCode

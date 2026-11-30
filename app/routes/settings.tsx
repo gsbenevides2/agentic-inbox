@@ -180,6 +180,7 @@ export default function SettingsRoute() {
 	// Global
 	const [app, setApp] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
 	const [showToken, setShowToken] = useState(false);
+	const [showEdgeValue, setShowEdgeValue] = useState(false);
 	const [publicCheck, setPublicCheck] = useState<PublicCheck>({ state: "idle" });
 	const [isSaving, setIsSaving] = useState(false);
 	const [justSaved, setJustSaved] = useState(false);
@@ -464,6 +465,49 @@ export default function SettingsRoute() {
 										</button>
 									</div>
 								</Field>
+							</div>
+
+							<div className="rounded-xl bg-kumo-recessed p-4 ring-1 ring-kumo-line">
+								<div className="mb-1 text-sm font-medium text-kumo-default">Autenticação de borda (opcional)</div>
+								<p className="mb-3 text-xs leading-relaxed text-kumo-subtle">
+									Use se o proxy na frente do Gotify exige um cabeçalho secreto injetado pelo Cloudflare (ex.: <code className="rounded bg-kumo-fill px-1 text-kumo-strong">Edge-Auth-Token</code>).
+									Como o app e o Gotify ficam na mesma zona do Cloudflare, a chamada do Worker não passa pelo Cloudflare e o cabeçalho não é injetado, então o app precisa enviá-lo.
+								</p>
+								<div className="grid gap-4 sm:grid-cols-2">
+									<Field label="Nome do cabeçalho" htmlFor="gotify-edge-name">
+										<input
+											id="gotify-edge-name"
+											className={`${inputClass} font-mono`}
+											value={app.gotify.edgeHeaderName}
+											placeholder="Edge-Auth-Token"
+											autoComplete="off"
+											spellCheck={false}
+											onChange={(e) => setGotify({ edgeHeaderName: e.target.value })}
+										/>
+									</Field>
+									<Field label="Valor (segredo)" htmlFor="gotify-edge-value">
+										<div className="relative">
+											<input
+												id="gotify-edge-value"
+												type={showEdgeValue ? "text" : "password"}
+												className={`${inputClass} pr-10 font-mono`}
+												value={app.gotify.edgeHeaderValue}
+												placeholder="••••••••"
+												autoComplete="off"
+												spellCheck={false}
+												onChange={(e) => setGotify({ edgeHeaderValue: e.target.value })}
+											/>
+											<button
+												type="button"
+												onClick={() => setShowEdgeValue((v) => !v)}
+												aria-label={showEdgeValue ? "Ocultar valor" : "Mostrar valor"}
+												className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1.5 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
+											>
+												{showEdgeValue ? <EyeSlashIcon size={15} /> : <EyeIcon size={15} />}
+											</button>
+										</div>
+									</Field>
+								</div>
 							</div>
 
 							<Field label={`Prioridade padrão: ${app.gotify.priority}`} hint="No app Android do Gotify: 0 não alerta · 1–3 silenciosa · 4–7 normal (com som) · 8–10 alta (aparece em destaque). Falhas de envio usam no mínimo 8.">

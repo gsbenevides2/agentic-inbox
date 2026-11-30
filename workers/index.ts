@@ -16,6 +16,7 @@ import {
 	DEFAULT_NOTIFICATION_SETTINGS,
 	DEFAULT_TRACKING_SETTINGS,
 	normalizeAppSettings,
+	validateEdgeHeader,
 } from "../shared/settings";
 import type { Env } from "./types";
 import { requireMailbox, type MailboxContext } from "./lib/mailbox";
@@ -107,6 +108,8 @@ app.put("/api/v1/settings", async (c) => {
 	if (normalized.gotify.url && !/^https?:\/\//i.test(normalized.gotify.url)) {
 		return c.json({ error: "A URL do Gotify deve começar com http:// ou https://." }, 400);
 	}
+	const edgeError = validateEdgeHeader(normalized.gotify);
+	if (edgeError) return c.json({ error: edgeError }, 400);
 	return c.json(await saveAppSettings(c.env, normalized));
 });
 
@@ -116,6 +119,8 @@ app.post("/api/v1/settings/gotify/test", async (c) => {
 	const cfg = body && typeof body === "object" && "gotify" in body
 		? normalizeAppSettings(body).gotify
 		: (await getAppSettings(c.env)).gotify;
+	const edgeError = validateEdgeHeader(cfg);
+	if (edgeError) return c.json({ error: edgeError }, 400);
 	try {
 		await sendGotify(cfg, {
 			title: "Notificação de teste",
