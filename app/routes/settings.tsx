@@ -8,6 +8,7 @@ import {
 	CheckCircleIcon,
 	CheckIcon,
 	CopyIcon,
+	DeviceMobileIcon,
 	EyeIcon,
 	EyeSlashIcon,
 	GlobeIcon,
@@ -32,6 +33,7 @@ import {
 import RichTextEditor from "~/components/editor/RichTextEditor";
 import { Field, inputClass, SegmentedControl } from "~/components/ui/Field";
 import { SwapIcon } from "~/components/ui/Micro";
+import { usePwa } from "~/hooks/usePwa";
 import { collapseVariants, springSoft, staggerContainer, staggerItem } from "~/lib/motion";
 import { htmlToPlainText } from "~/lib/utils";
 import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
@@ -170,6 +172,7 @@ export default function SettingsRoute() {
 	const testGotify = useTestGotify();
 
 	const origin = typeof window !== "undefined" ? window.location.origin : "";
+	const pwa = usePwa();
 
 	// Caixa
 	const [displayName, setDisplayName] = useState("");
@@ -330,6 +333,42 @@ export default function SettingsRoute() {
 								<input id="mailbox-email" className={inputClass} value={mailbox.email} disabled />
 							</Field>
 						</div>
+					</Section>
+
+					{/* Aplicativo (PWA) */}
+					<Section
+						icon={<DeviceMobileIcon size={20} weight="duotone" />}
+						title="Aplicativo"
+						description="Instale o Agentic Inbox como aplicativo no celular ou no computador: abre em janela própria, com ícone na tela inicial."
+					>
+						{pwa.installed ? (
+							<Callout tone="success">O Agentic Inbox já está instalado neste dispositivo.</Callout>
+						) : pwa.canInstall ? (
+							<div className="flex flex-wrap items-center gap-3">
+								<Button
+									type="button"
+									variant="primary"
+									icon={<DeviceMobileIcon size={15} />}
+									onClick={async () => {
+										const outcome = await pwa.install();
+										if (outcome === "accepted") toastManager.add({ title: "Aplicativo instalado" });
+									}}
+								>
+									Instalar aplicativo
+								</Button>
+								<span className="text-xs text-kumo-subtle">Funciona offline apenas para mostrar o aviso de conexão; seus e-mails nunca ficam salvos no aparelho.</span>
+							</div>
+						) : pwa.isIos ? (
+							<Callout>
+								No iPhone/iPad, abra no Safari, toque em <strong className="text-kumo-default">Compartilhar</strong> e escolha{" "}
+								<strong className="text-kumo-default">Adicionar à Tela de Início</strong>.
+							</Callout>
+						) : (
+							<Callout>
+								Use o menu do navegador e escolha <strong className="text-kumo-default">Instalar aplicativo</strong> (Chrome/Edge) ou{" "}
+								<strong className="text-kumo-default">Adicionar à tela inicial</strong>. A opção só aparece em conexão segura (HTTPS) e depois da primeira visita.
+							</Callout>
+						)}
 					</Section>
 
 					{/* Assinatura */}

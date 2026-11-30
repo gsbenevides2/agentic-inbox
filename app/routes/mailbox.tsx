@@ -34,7 +34,7 @@ export default function MailboxRoute() {
 	}, [mailboxId, closePanel, closeSidebar]);
 
 	return (
-		<div className="flex h-screen overflow-hidden bg-kumo-surface">
+		<div className="flex h-dvh overflow-hidden bg-kumo-surface">
 			{/* Fundo escurecido do menu lateral no celular */}
 			{isSidebarOpen && (
 				<div

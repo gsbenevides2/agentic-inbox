@@ -23,6 +23,7 @@ import {
 	Scripts,
 	ScrollRestoration,
 } from "react-router";
+import { usePwaSetup } from "~/hooks/usePwa";
 import { ApiError } from "~/services/api";
 import "./index.css";
 
@@ -82,6 +83,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
 			<head>
 				<meta charSet="UTF-8" />
 				<meta name="theme-color" content="#121318" />
+				<meta name="application-name" content="Agentic Inbox" />
+				<meta name="mobile-web-app-capable" content="yes" />
+				<meta name="apple-mobile-web-app-capable" content="yes" />
+				<meta name="apple-mobile-web-app-title" content="Inbox" />
+				<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+				{/* use-credentials: o manifesto precisa enviar o cookie do Cloudflare Access */}
+				<link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
+				<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 				<meta name="color-scheme" content="dark" />
 				<link rel="preconnect" href="https://fonts.googleapis.com" />
 				<link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -112,7 +121,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
 export function HydrateFallback() {
 	return (
-		<div className="flex flex-col items-center justify-center gap-3 h-screen">
+		<div className="flex flex-col items-center justify-center gap-3 h-dvh">
 			<Loader size="lg" />
 			<span className="text-sm text-kumo-subtle">Carregando…</span>
 		</div>
@@ -123,6 +132,7 @@ export default function App() {
 	// Use useState to ensure each SSR request gets a fresh client while the
 	// browser reuses the same singleton across navigations.
 	const [queryClient] = useState(getQueryClient);
+	usePwaSetup();
 	return (
 		<QueryClientProvider client={queryClient}>
 			{/* reducedMotion="user": respeita "reduzir movimento" do sistema */}
@@ -158,7 +168,7 @@ export function ErrorBoundary({ error }: { error: unknown }) {
 	}
 
 	return (
-		<div className="flex items-center justify-center min-h-screen p-8">
+		<div className="flex items-center justify-center min-h-dvh p-8">
 			<Empty
 				icon={<WarningIcon size={48} className="text-kumo-inactive" />}
 				title={status === 404 ? "404 — Página não encontrada" : title}
