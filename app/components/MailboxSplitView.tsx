@@ -16,8 +16,8 @@ interface MailboxSplitViewProps {
 
 export default function MailboxSplitView({ selectedEmailId, isComposing, children }: MailboxSplitViewProps) {
 	const isPanelOpen = selectedEmailId !== null || isComposing;
-	// Cada troca de conteúdo (outro e-mail, escrever) reinicia a animação de entrada.
-	const panelKey = isComposing ? "compose" : (selectedEmailId ?? "none");
+	// Reanima só ao alternar entre ler e escrever; trocar de e-mail não pisca o painel.
+	const panelKey = isComposing ? "compose" : "read";
 
 	return (
 		<div className="flex h-full">
@@ -31,9 +31,9 @@ export default function MailboxSplitView({ selectedEmailId, isComposing, childre
 			{isPanelOpen && (
 				<motion.div
 					key={panelKey}
-					initial={{ opacity: 0, x: 18 }}
+					initial={{ opacity: 0, x: 12 }}
 					animate={{ opacity: 1, x: 0 }}
-					transition={{ duration: 0.26, ease: EASE_OUT }}
+					transition={{ duration: 0.22, ease: EASE_OUT }}
 					className="flex w-full min-w-0 flex-1 flex-col overflow-hidden md:w-auto"
 				>
 					{isComposing ? <ComposePanel /> : selectedEmailId ? <EmailPanel emailId={selectedEmailId} /> : null}

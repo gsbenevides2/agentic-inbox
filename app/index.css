@@ -115,29 +115,36 @@ html:root[data-mode="dark"] {
 	animation: shimmer 1.5s linear infinite;
 }
 
-/* Botões "afundam" levemente ao pressionar */
-:where(button):not(:disabled):active {
-	scale: 0.96;
-}
-:where(button) {
-	-webkit-tap-highlight-color: transparent;
-}
+/*
+ * Estilos base em @layer base: as utilities do Tailwind (focus:outline-none,
+ * transition-*, etc.) têm prioridade sobre eles. Regras fora de camada
+ * venceriam as utilities e causariam contornos duplicados nos campos.
+ */
+@layer base {
+	/* Botões "afundam" levemente ao pressionar, com retorno suave */
+	button:not(:disabled) {
+		transition: scale 90ms ease-out;
+		-webkit-tap-highlight-color: transparent;
+	}
+	button:not(:disabled):active {
+		scale: 0.96;
+	}
 
-/* Anel de foco consistente para navegação por teclado */
-:where(button, a, [role="button"], [role="tab"], input, select, textarea):focus-visible {
-	outline: 2px solid oklch(62% 0.19 280 / 0.7);
-	outline-offset: 2px;
+	/* Anel de foco só para navegação por teclado em botões e links.
+	   Campos de texto têm seu próprio realce (ring) e ficam de fora. */
+	:is(button, a, [role="button"], [role="tab"], summary):focus-visible {
+		outline: 2px solid oklch(62% 0.19 280 / 0.7);
+		outline-offset: 2px;
+	}
+	:is(input, textarea, select, [contenteditable]):focus,
+	:is(input, textarea, select, [contenteditable]):focus-visible {
+		outline: none;
+	}
 }
 
 /* Altura do conteúdo do e-mail anima ao ser medida */
 iframe[title="Conteúdo do e-mail"] {
 	transition: height 220ms var(--ease-out-expo);
-}
-
-/* Diálogos: entrada um pouco mais suave */
-[role="dialog"].fixed {
-	transition-duration: 200ms;
-	transition-timing-function: var(--ease-out-expo);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -147,7 +154,7 @@ iframe[title="Conteúdo do e-mail"] {
 		transition-duration: 0.01ms !important;
 		scroll-behavior: auto !important;
 	}
-	:where(button):not(:disabled):active {
+	button:not(:disabled):active {
 		scale: none;
 	}
 }

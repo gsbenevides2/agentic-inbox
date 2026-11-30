@@ -17,16 +17,29 @@ export function SwapIcon({ id, children, className = "" }: { id: string; childre
 	);
 }
 
-/** Número que dá um pequeno salto sempre que muda. */
-export function AnimatedCount({ value, className = "" }: { value: number | string; className?: string }) {
-	const first = useRef(true);
+/** Retorna true apenas nas renderizações em que `value` mudou (não na montagem). */
+export function useChanged(value: unknown): boolean {
+	const prev = useRef(value);
+	const changed = prev.current !== value;
 	useEffect(() => {
-		first.current = false;
-	}, []);
+		prev.current = value;
+	}, [value]);
+	return changed;
+}
+
+/** Decide a animação uma única vez, na montagem (re-renders não a reiniciam). */
+function BumpOnMount({ animate, className, children }: { animate: boolean; className: string; children: ReactNode }) {
+	const [run] = useState(animate);
+	return <span className={`inline-block ${run ? "animate-bump" : ""} ${className}`}>{children}</span>;
+}
+
+/** Número que dá um pequeno salto quando o valor muda (não na primeira exibição). */
+export function AnimatedCount({ value, className = "" }: { value: number | string; className?: string }) {
+	const changed = useChanged(value);
 	return (
-		<span key={String(value)} className={`inline-block ${first.current ? "" : "animate-bump"} ${className}`}>
+		<BumpOnMount key={String(value)} animate={changed} className={className}>
 			{value}
-		</span>
+		</BumpOnMount>
 	);
 }
 
