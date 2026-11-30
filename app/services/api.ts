@@ -2,7 +2,7 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
-import type { Email, Folder, Mailbox } from "~/types";
+import type { AppSettings, Email, EmailTracking, Folder, Mailbox } from "~/types";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -11,7 +11,7 @@ export class ApiError extends Error {
 	body: Record<string, unknown>;
 
 	constructor(status: number, body: Record<string, unknown>) {
-		super((body.error as string) || `Request failed: ${status}`);
+		super((body.error as string) || `A requisição falhou (${status}).`);
 		this.name = "ApiError";
 		this.status = status;
 		this.body = body;
@@ -20,23 +20,24 @@ export class ApiError extends Error {
 
 async function request<T>(
 	url: string,
-	options: RequestInit = {},
+	options: RequestInit & { timeoutMs?: number } = {},
 ): Promise<T> {
+	const { timeoutMs = REQUEST_TIMEOUT_MS, ...init } = options;
 	const controller = new AbortController();
-	const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+	const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
 	// Combine caller signal (e.g. TanStack Query abort) with our timeout signal
-	const signal = options.signal
-		? AbortSignal.any([options.signal, controller.signal])
+	const signal = init.signal
+		? AbortSignal.any([init.signal, controller.signal])
 		: controller.signal;
 
 	try {
 		const res = await fetch(url, {
-			...options,
+			...init,
 			signal,
 			headers: {
 				"Content-Type": "application/json",
-				...(options.headers as Record<string, string>),
+				...(init.headers as Record<string, string>),
 			},
 		});
 
@@ -52,6 +53,14 @@ async function request<T>(
 			return res.json() as Promise<T>;
 		}
 		return res.blob() as unknown as T;
+	} catch (e) {
+		if (e instanceof DOMException && e.name === "AbortError" && controller.signal.aborted && !init.signal?.aborted) {
+			throw new ApiError(408, { error: "O servidor demorou demais para responder." });
+		}
+		if (e instanceof TypeError) {
+			throw new ApiError(0, { error: "Não foi possível conectar ao servidor." });
+		}
+		throw e;
 	} finally {
 		clearTimeout(timeout);
 	}
@@ -66,12 +75,22 @@ function get<T>(url: string, opts?: { params?: Record<string, string>; responseT
 	});
 }
 
-function post<T>(url: string, body?: unknown, opts?: { signal?: AbortSignal }) {
+function post<T>(url: string, body?: unknown, opts?: { signal?: AbortSignal; timeoutMs?: number }) {
 	return request<T>(url, {
 		method: "POST",
 		signal: opts?.signal,
+		timeoutMs: opts?.timeoutMs,
 		body: body != null ? JSON.stringify(body) : undefined,
 	});
+}
+
+const SEND_TIMEOUT_MS = 120_000;
+
+export interface SendResult {
+	id: string;
+	status: "sent";
+	/** true se o pixel de abertura foi incluído no envio */
+	tracking: boolean;
 }
 
 function put<T>(url: string, body?: unknown) {
@@ -99,6 +118,12 @@ const api = {
 	getConfig: () =>
 		get<{ domains: string[]; emailAddresses: string[] }>("/api/v1/config"),
 
+	// Configurações globais (Gotify, URL pública)
+	getAppSettings: () => get<AppSettings>("/api/v1/settings"),
+	updateAppSettings: (settings: AppSettings) => put<AppSettings>("/api/v1/settings", settings),
+	testGotify: (settings?: AppSettings) =>
+		post<{ ok: true }>("/api/v1/settings/gotify/test", settings ?? {}),
+
 	// Mailboxes
 	listMailboxes: () => get<Mailbox[]>("/api/v1/mailboxes"),
 	createMailbox: (email: string, name: string, settings?: unknown) =>
@@ -114,7 +139,9 @@ const api = {
 	listEmails: (mailboxId: string, params: Record<string, string>, opts?: { signal?: AbortSignal }) =>
 		get<EmailListResponse | Email[]>(`/api/v1/mailboxes/${mailboxId}/emails`, { params, signal: opts?.signal }),
 	sendEmail: (mailboxId: string, email: unknown) =>
-		post<void>(`/api/v1/mailboxes/${mailboxId}/emails`, email),
+		post<SendResult>(`/api/v1/mailboxes/${mailboxId}/emails`, email, { timeoutMs: SEND_TIMEOUT_MS }),
+	getTracking: (mailboxId: string, emailId: string, opts?: { signal?: AbortSignal }) =>
+		get<EmailTracking>(`/api/v1/mailboxes/${mailboxId}/emails/${emailId}/tracking`, { signal: opts?.signal }),
 	getEmail: (mailboxId: string, id: string, opts?: { signal?: AbortSignal }) =>
 		get<Email>(`/api/v1/mailboxes/${mailboxId}/emails/${id}`, { signal: opts?.signal }),
 	updateEmail: (mailboxId: string, id: string, data: unknown) =>
@@ -143,9 +170,9 @@ const api = {
 		},
 	) => post<{ draft_id: string }>(`/api/v1/mailboxes/${mailboxId}/drafts`, draft),
 	replyToEmail: (mailboxId: string, emailId: string, email: unknown) =>
-		post<void>(`/api/v1/mailboxes/${mailboxId}/emails/${emailId}/reply`, email),
+		post<SendResult>(`/api/v1/mailboxes/${mailboxId}/emails/${emailId}/reply`, email, { timeoutMs: SEND_TIMEOUT_MS }),
 	forwardEmail: (mailboxId: string, emailId: string, email: unknown) =>
-		post<void>(`/api/v1/mailboxes/${mailboxId}/emails/${emailId}/forward`, email),
+		post<SendResult>(`/api/v1/mailboxes/${mailboxId}/emails/${emailId}/forward`, email, { timeoutMs: SEND_TIMEOUT_MS }),
 
 	// Folders
 	listFolders: (mailboxId: string) =>

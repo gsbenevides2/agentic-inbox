@@ -2,30 +2,33 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
+import { Button, Loader, useKumoToastManager } from "@cloudflare/kumo";
 import {
-	Button,
-	Dialog,
-	Empty,
-	Input,
-	Loader,
-	Select,
-	Text,
-	useKumoToastManager,
-} from "@cloudflare/kumo";
-import { EnvelopeIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+	ArrowRightIcon,
+	CaretDownIcon,
+	EnvelopeSimpleIcon,
+	EnvelopeSimpleOpenIcon,
+	GlobeSimpleIcon,
+	PlusIcon,
+	TrashIcon,
+	WarningCircleIcon,
+} from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
+import Avatar from "~/components/ui/Avatar";
+import { Field, inputClass } from "~/components/ui/Field";
+import Modal from "~/components/ui/Modal";
 import api from "~/services/api";
-import {
-	useCreateMailbox,
-	useDeleteMailbox,
-	useMailboxes,
-} from "~/queries/mailboxes";
+import { useCreateMailbox, useDeleteMailbox, useMailboxes } from "~/queries/mailboxes";
 import { queryKeys } from "~/queries/keys";
 
 export function meta() {
-	return [{ title: "Agentic Inbox" }];
+	return [{ title: "Caixas de e-mail · Agentic Inbox" }];
+}
+
+function sanitizePrefix(value: string) {
+	return value.toLowerCase().replace(/\s+/g, ".").replace(/[^a-z0-9._+-]/g, "");
 }
 
 export default function HomeRoute() {
@@ -37,7 +40,7 @@ export default function HomeRoute() {
 	const { data: configData } = useQuery({
 		queryKey: queryKeys.config,
 		queryFn: () => api.getConfig(),
-		staleTime: Infinity, // config rarely changes
+		staleTime: Infinity,
 	});
 
 	const domains = configData?.domains ?? [];
@@ -47,118 +50,107 @@ export default function HomeRoute() {
 	const [newPrefix, setNewPrefix] = useState("");
 	const [selectedDomain, setSelectedDomain] = useState("");
 	const [newName, setNewName] = useState("");
-	const [isCreating, setIsCreating] = useState(false);
 	const [createError, setCreateError] = useState<string | null>(null);
-	const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-	const [mailboxToDelete, setMailboxToDelete] = useState<{
-		id: string;
-		email: string;
-	} | null>(null);
-	const [isDeleting, setIsDeleting] = useState(false);
+	const [mailboxToDelete, setMailboxToDelete] = useState<{ id: string; email: string } | null>(null);
 
-	// Set default domain when config loads
 	useEffect(() => {
-		if (domains.length > 0 && !selectedDomain) {
-			setSelectedDomain(domains[0]);
-		}
+		if (domains.length > 0 && !selectedDomain) setSelectedDomain(domains[0]);
 	}, [domains, selectedDomain]);
 
-	// Auto-create mailboxes from config (run once when both data sources are ready)
+	// Cria automaticamente as caixas listadas em EMAIL_ADDRESSES (uma vez).
 	const autoCreateDone = useRef(false);
 	useEffect(() => {
 		if (autoCreateDone.current) return;
 		if (emailAddresses.length === 0 || !mailboxesFetched) return;
-		const existingEmails = new Set(
-			mailboxes.map((m) => m.email.toLowerCase()),
-		);
-		const toCreate = emailAddresses.filter(
-			(addr) => !existingEmails.has(addr.toLowerCase()),
-		);
-		if (toCreate.length === 0) {
-			autoCreateDone.current = true;
-			return;
-		}
+		const existing = new Set(mailboxes.map((m) => m.email.toLowerCase()));
+		const toCreate = emailAddresses.filter((addr) => !existing.has(addr.toLowerCase()));
 		autoCreateDone.current = true;
+		if (toCreate.length === 0) return;
 		let cancelled = false;
 		Promise.all(
-			toCreate.map((addr) => {
-				const localPart = addr.split("@")[0] || addr;
-				return api.createMailbox(addr, localPart).catch(() => {});
-			}),
-		).then(() => { if (!cancelled) refetchMailboxes(); });
-		return () => { cancelled = true; };
-	}, [emailAddresses, mailboxes, refetchMailboxes]);
+			toCreate.map((addr) => api.createMailbox(addr, addr.split("@")[0] || addr).catch(() => {})),
+		).then(() => {
+			if (!cancelled) refetchMailboxes();
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [emailAddresses, mailboxes, mailboxesFetched, refetchMailboxes]);
+
+	const openCreate = () => {
+		setCreateError(null);
+		setNewPrefix("");
+		setNewName("");
+		setIsCreateOpen(true);
+	};
 
 	const handleCreate = async (e: FormEvent) => {
 		e.preventDefault();
 		setCreateError(null);
 		if (!newPrefix || !selectedDomain) {
-			setCreateError("Please fill in all fields");
+			setCreateError("Informe o endereço da caixa.");
 			return;
 		}
 		const email = `${newPrefix}@${selectedDomain}`;
-		const name = newName || newPrefix;
-		setIsCreating(true);
 		try {
-			await createMailbox.mutateAsync({ email, name });
-			toastManager.add({ title: "Mailbox created successfully!" });
+			await createMailbox.mutateAsync({ email, name: newName.trim() || newPrefix });
+			toastManager.add({ title: "Caixa criada", description: email });
 			setIsCreateOpen(false);
-			setNewPrefix("");
-			setNewName("");
 		} catch (err: unknown) {
-			const message = (err instanceof Error ? err.message : null) || "Failed to create mailbox";
-			setCreateError(message);
-		} finally {
-			setIsCreating(false);
+			setCreateError((err instanceof Error ? err.message : null) || "Não foi possível criar a caixa.");
 		}
 	};
 
 	const handleDelete = async () => {
 		if (!mailboxToDelete) return;
-		setIsDeleting(true);
 		try {
 			await deleteMailbox.mutateAsync(mailboxToDelete.id);
-			toastManager.add({ title: "Mailbox deleted" });
-			setIsDeleteOpen(false);
+			toastManager.add({ title: "Caixa excluída", description: mailboxToDelete.email });
 			setMailboxToDelete(null);
 		} catch {
-			toastManager.add({ title: "Failed to delete mailbox", variant: "error" });
-		} finally {
-			setIsDeleting(false);
+			toastManager.add({ title: "Não foi possível excluir a caixa", variant: "error" });
 		}
 	};
 
 	const isConfigured = emailAddresses.length > 0;
 	const accounts = isConfigured
-		? emailAddresses.map((addr) => ({
-				id: addr,
-				email: addr,
-				name: addr.split("@")[0] || addr,
-			}))
-		: mailboxes;
-
+		? emailAddresses.map((addr) => ({ id: addr, email: addr, name: addr.split("@")[0] || addr }))
+		: mailboxes.map((m) => ({ id: m.id, email: m.email, name: m.email.split("@")[0] || m.email }));
 	const isLoading = !configData;
+	const previewEmail = `${newPrefix || "nome"}@${selectedDomain || "dominio.com"}`;
+	const previewName = newName.trim() || newPrefix || "Nome";
 
 	return (
-		<div className="min-h-screen bg-kumo-recessed">
-			<div className="mx-auto max-w-2xl px-4 py-8 md:px-6 md:py-16">
-				<div className="mb-8">
-					<div className="flex items-center justify-between">
-						<h1 className="text-2xl font-bold text-kumo-default">Mailboxes</h1>
-						{!isConfigured && (
-							<Button
-								variant="primary"
-								icon={<PlusIcon size={16} />}
-								onClick={() => setIsCreateOpen(true)}
-							>
-								New Mailbox
-							</Button>
+		<div className="relative min-h-screen overflow-hidden bg-kumo-surface">
+			{/* Brilho de fundo */}
+			<div className="pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[900px] -translate-x-1/2 rounded-full bg-kumo-brand/10 blur-3xl" />
+
+			<div className="relative mx-auto max-w-3xl px-4 py-12 md:px-6 md:py-20">
+				<div className="mb-10 flex flex-col items-start gap-6 sm:flex-row sm:items-end sm:justify-between">
+					<div>
+						<div className="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-kumo-brand to-fuchsia-500 text-white shadow-lg shadow-kumo-brand/30">
+							<EnvelopeSimpleOpenIcon size={26} weight="duotone" />
+						</div>
+						<h1 className="text-[28px] font-bold tracking-tight text-kumo-default">Suas caixas de e-mail</h1>
+						<p className="mt-1.5 text-sm text-kumo-subtle">Escolha uma caixa para ler, escrever e acompanhar suas mensagens.</p>
+						{domains.length > 0 && (
+							<div className="mt-3 flex flex-wrap gap-1.5">
+								{domains.map((d) => (
+									<span
+										key={d}
+										className="inline-flex items-center gap-1.5 rounded-full bg-kumo-base px-2.5 py-1 text-xs text-kumo-strong ring-1 ring-kumo-line"
+									>
+										<GlobeSimpleIcon size={12} />
+										{d}
+									</span>
+								))}
+							</div>
 						)}
 					</div>
-					{domains.length > 0 && (
-						<p className="text-sm text-kumo-subtle mt-1">
-							{domains.join(", ")}
-						</p>
+					{!isConfigured && accounts.length > 0 && (
+						<Button variant="primary" icon={<PlusIcon size={16} weight="bold" />} onClick={openCreate}>
+							Nova caixa
+						</Button>
 					)}
 				</div>
 
@@ -167,197 +159,194 @@ export default function HomeRoute() {
 						<Loader size="lg" />
 					</div>
 				) : accounts.length > 0 ? (
-					<div className="rounded-xl border border-kumo-line bg-kumo-base overflow-hidden">
-						{accounts.map((account, idx) => (
+					<div className="grid gap-3 sm:grid-cols-2">
+						{accounts.map((account) => (
 							<RouterLink
 								key={account.id}
 								to={`/mailbox/${account.id}`}
-								className={`group flex items-center gap-4 px-5 py-4 no-underline transition-colors hover:bg-kumo-tint ${
-									idx > 0 ? "border-t border-kumo-line" : ""
-								}`}
+								className="group relative flex items-center gap-4 rounded-2xl bg-kumo-base p-4 no-underline ring-1 ring-kumo-line transition-all hover:-translate-y-0.5 hover:bg-kumo-elevated hover:ring-kumo-interact hover:shadow-xl hover:shadow-black/30"
 							>
-								<div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-kumo-fill text-sm font-bold text-kumo-default">
-									{account.name.charAt(0).toUpperCase()}
-								</div>
+								<Avatar name={account.name} size="lg" />
 								<div className="min-w-0 flex-1">
-									<div className="text-sm font-medium text-kumo-default truncate">
-										{account.name}
-									</div>
-									<div className="text-sm text-kumo-subtle">
-										{account.email}
-									</div>
+									<div className="truncate text-sm font-semibold capitalize text-kumo-default">{account.name}</div>
+									<div className="truncate text-[13px] text-kumo-subtle">{account.email}</div>
 								</div>
 								{!isConfigured && (
-									<Button
-										variant="ghost"
-										size="sm"
-										shape="square"
-										icon={<TrashIcon size={16} />}
-										aria-label={`Delete mailbox ${account.email}`}
+									<button
+										type="button"
+										aria-label={`Excluir a caixa ${account.email}`}
 										onClick={(e) => {
 											e.preventDefault();
 											e.stopPropagation();
-											setMailboxToDelete({
-												id: account.id,
-												email: account.email,
-											});
-											setIsDeleteOpen(true);
+											setMailboxToDelete({ id: account.id, email: account.email });
 										}}
-									/>
+										className="rounded-lg p-2 text-kumo-inactive opacity-0 transition hover:bg-kumo-danger/10 hover:text-kumo-danger focus:opacity-100 group-hover:opacity-100"
+									>
+										<TrashIcon size={16} />
+									</button>
 								)}
+								<ArrowRightIcon
+									size={16}
+									className="shrink-0 text-kumo-inactive transition-transform group-hover:translate-x-0.5 group-hover:text-kumo-brand"
+								/>
 							</RouterLink>
 						))}
+						{!isConfigured && (
+							<button
+								type="button"
+								onClick={openCreate}
+								className="flex min-h-[76px] cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-kumo-line bg-transparent text-sm font-medium text-kumo-subtle transition-colors hover:border-kumo-brand/60 hover:bg-kumo-brand/5 hover:text-kumo-brand"
+							>
+								<PlusIcon size={16} weight="bold" />
+								Adicionar caixa
+							</button>
+						)}
 					</div>
 				) : (
-					<div className="rounded-xl border border-kumo-line bg-kumo-base py-16 px-6">
-						<div className="flex flex-col items-center text-center">
-							<div className="mb-4">
-								<EnvelopeIcon
-									size={48}
-									weight="thin"
-									className="text-kumo-subtle"
-								/>
-							</div>
-							<h3 className="text-base font-semibold text-kumo-default mb-1.5">
-								No mailboxes yet
-							</h3>
-							<p className="text-sm text-kumo-subtle max-w-sm mb-5">
-								{isConfigured
-									? "Your email routing is configured but no mailboxes have been created yet. They will appear here automatically."
-									: "Create a mailbox to start sending and receiving emails with your domain."}
-							</p>
-							{!isConfigured && (
-								<Button
-									variant="primary"
-									icon={<PlusIcon size={16} />}
-									onClick={() => setIsCreateOpen(true)}
-								>
-									Create Mailbox
-								</Button>
-							)}
+					<div className="flex flex-col items-center rounded-2xl bg-kumo-base px-6 py-16 text-center ring-1 ring-kumo-line">
+						<div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-kumo-fill text-kumo-subtle">
+							<EnvelopeSimpleIcon size={32} weight="duotone" />
 						</div>
+						<h3 className="mb-1.5 text-base font-semibold text-kumo-default">Nenhuma caixa ainda</h3>
+						<p className="mb-6 max-w-sm text-sm text-kumo-subtle">
+							{isConfigured
+								? "O roteamento está configurado, mas nenhuma caixa foi criada ainda. Elas aparecerão aqui automaticamente."
+								: "Crie uma caixa para começar a enviar e receber e-mails com o seu domínio."}
+						</p>
+						{!isConfigured && (
+							<Button variant="primary" icon={<PlusIcon size={16} weight="bold" />} onClick={openCreate}>
+								Criar primeira caixa
+							</Button>
+						)}
 					</div>
 				)}
 			</div>
 
-			{/* Create Dialog */}
-			<Dialog.Root open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-				<Dialog size="sm" className="p-6">
-					<Dialog.Title className="text-base font-semibold mb-5">
-						Create New Mailbox
-					</Dialog.Title>
-					<form onSubmit={handleCreate} className="space-y-4">
-						{createError && (
-							<Text variant="error" size="sm">
-								{createError}
-							</Text>
-						)}
-						<div>
-							<span className="text-sm font-medium text-kumo-default mb-1.5 block">
-								Email Address
-							</span>
-							<div className="flex items-center gap-2">
-								<div className="flex-1">
-									<Input
-										aria-label="Address prefix"
-										placeholder="info"
-										size="sm"
-										value={newPrefix}
-										onChange={(e) => setNewPrefix(e.target.value)}
-										required
-									/>
-								</div>
-								<span className="text-sm text-kumo-subtle">@</span>
+			{/* Criar caixa */}
+			<Modal
+				open={isCreateOpen}
+				onOpenChange={setIsCreateOpen}
+				width="md"
+				icon={<EnvelopeSimpleIcon size={20} weight="duotone" />}
+				title="Nova caixa de e-mail"
+				description="Crie um endereço no seu domínio para enviar e receber mensagens."
+				onSubmit={handleCreate}
+				footer={
+					<>
+						<Button type="button" variant="secondary" onClick={() => setIsCreateOpen(false)}>
+							Cancelar
+						</Button>
+						<Button
+							type="submit"
+							variant="primary"
+							loading={createMailbox.isPending}
+							disabled={!selectedDomain || !newPrefix}
+						>
+							Criar caixa
+						</Button>
+					</>
+				}
+			>
+				<div className="space-y-5">
+					{createError && (
+						<div className="flex items-start gap-2 rounded-lg bg-kumo-danger/10 px-3 py-2.5 text-sm text-kumo-danger ring-1 ring-kumo-danger/25">
+							<WarningCircleIcon size={18} className="mt-px shrink-0" />
+							{createError}
+						</div>
+					)}
+
+					<Field label="Endereço" htmlFor="mailbox-prefix">
+						<div className="flex h-10 items-stretch overflow-hidden rounded-lg bg-kumo-control ring-1 ring-kumo-line transition focus-within:ring-2 focus-within:ring-kumo-brand/60">
+							<input
+								id="mailbox-prefix"
+								autoFocus
+								placeholder="contato"
+								value={newPrefix}
+								onChange={(e) => setNewPrefix(sanitizePrefix(e.target.value))}
+								className="min-w-0 flex-1 bg-transparent px-3 text-sm text-kumo-default placeholder:text-kumo-inactive focus:outline-none"
+								autoComplete="off"
+								spellCheck={false}
+							/>
+							<div className="flex items-center border-l border-kumo-line bg-kumo-recessed text-sm text-kumo-strong">
+								<span className="pl-3 text-kumo-subtle">@</span>
 								{domains.length > 1 ? (
-									<div className="flex-1">
-							<Select
-								aria-label="Domain"
-								value={selectedDomain}
-								onValueChange={(value) => {
-									if (value) setSelectedDomain(value);
-								}}
-							>
+									<div className="relative">
+										<select
+											aria-label="Domínio"
+											value={selectedDomain}
+											onChange={(e) => setSelectedDomain(e.target.value)}
+											className="h-full cursor-pointer appearance-none bg-transparent py-0 pl-0.5 pr-8 text-sm text-kumo-default focus:outline-none"
+										>
 											{domains.map((d) => (
-												<Select.Option key={d} value={d}>
+												<option key={d} value={d} className="bg-kumo-elevated">
 													{d}
-												</Select.Option>
+												</option>
 											))}
-										</Select>
+										</select>
+										<CaretDownIcon
+											size={12}
+											className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-kumo-subtle"
+										/>
 									</div>
 								) : (
-									<span className="text-sm text-kumo-subtle">
-										{selectedDomain || "no domain"}
-									</span>
+									<span className="pl-0.5 pr-3">{selectedDomain || "sem domínio"}</span>
 								)}
 							</div>
 						</div>
-						<Input
-							label="Display Name (optional)"
-							placeholder="Info"
-							size="sm"
+					</Field>
+
+					<Field
+						label="Nome de exibição"
+						optional
+						htmlFor="mailbox-name"
+						hint="Aparece como remetente nos e-mails que você enviar."
+					>
+						<input
+							id="mailbox-name"
+							className={`${inputClass} h-10`}
+							placeholder="Ex.: Equipe de Contato"
 							value={newName}
 							onChange={(e) => setNewName(e.target.value)}
 						/>
-						<div className="flex justify-end gap-2 pt-2">
-							<Dialog.Close
-								render={(props) => (
-									<Button {...props} variant="secondary" size="sm">
-										Cancel
-									</Button>
-								)}
-							/>
-							<Button
-								type="submit"
-								variant="primary"
-								size="sm"
-								loading={isCreating}
-								disabled={!selectedDomain}
-							>
-								Create
-							</Button>
-						</div>
-					</form>
-				</Dialog>
-			</Dialog.Root>
+					</Field>
 
-			{/* Delete Dialog */}
-			<Dialog.Root
-				open={isDeleteOpen}
-				onOpenChange={(open) => {
-					setIsDeleteOpen(open);
-					if (!open) setMailboxToDelete(null);
-				}}
-			>
-				<Dialog size="sm" className="p-6">
-					<Dialog.Title className="text-base font-semibold mb-2">
-						Delete Mailbox
-					</Dialog.Title>
-					<Dialog.Description className="text-kumo-subtle text-sm mb-5">
-						Are you sure you want to delete{" "}
-						<strong className="text-kumo-default">
-							{mailboxToDelete?.email}
-						</strong>
-						? This action cannot be undone.
-					</Dialog.Description>
-					<div className="flex justify-end gap-2">
-						<Dialog.Close
-							render={(props) => (
-								<Button {...props} variant="secondary" size="sm">
-									Cancel
-								</Button>
-							)}
-						/>
-						<Button
-							variant="destructive"
-							size="sm"
-							loading={isDeleting}
-							onClick={handleDelete}
-						>
-							Delete
-						</Button>
+					<div className="flex items-center gap-3 rounded-xl bg-kumo-recessed p-3 ring-1 ring-kumo-line">
+						<Avatar name={previewName} size="md" />
+						<div className="min-w-0">
+							<div className="text-[11px] uppercase tracking-wider text-kumo-inactive">Os destinatários verão</div>
+							<div className="truncate text-sm text-kumo-default">
+								<span className="font-medium">{previewName}</span>{" "}
+								<span className="text-kumo-subtle">&lt;{previewEmail}&gt;</span>
+							</div>
+						</div>
 					</div>
-				</Dialog>
-			</Dialog.Root>
+				</div>
+			</Modal>
+
+			{/* Excluir caixa */}
+			<Modal
+				open={mailboxToDelete !== null}
+				onOpenChange={(open) => !open && setMailboxToDelete(null)}
+				tone="danger"
+				icon={<TrashIcon size={20} weight="duotone" />}
+				title="Excluir caixa?"
+				description={
+					<>
+						A caixa <strong className="text-kumo-default">{mailboxToDelete?.email}</strong> deixará de aparecer e de
+						receber novos e-mails. Essa ação não pode ser desfeita.
+					</>
+				}
+				footer={
+					<>
+						<Button variant="secondary" onClick={() => setMailboxToDelete(null)}>
+							Cancelar
+						</Button>
+						<Button variant="destructive" loading={deleteMailbox.isPending} onClick={handleDelete}>
+							Excluir caixa
+						</Button>
+					</>
+				}
+			/>
 		</div>
 	);
 }

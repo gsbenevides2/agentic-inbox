@@ -2,47 +2,236 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
-import { Badge, Button, Input, Loader, useKumoToastManager } from "@cloudflare/kumo";
-import { RobotIcon, ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { Button, Loader, Switch, Tooltip, useKumoToastManager } from "@cloudflare/kumo";
+import {
+	BellRingingIcon,
+	CheckCircleIcon,
+	CheckIcon,
+	CopyIcon,
+	EyeIcon,
+	EyeSlashIcon,
+	GlobeIcon,
+	InfoIcon,
+	PaperPlaneTiltIcon,
+	PlugsConnectedIcon,
+	SignatureIcon,
+	UserCircleIcon,
+	WarningCircleIcon,
+	WrenchIcon,
+} from "@phosphor-icons/react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
+import {
+	type AppSettings,
+	DEFAULT_APP_SETTINGS,
+	type MailboxNotificationSettings,
+	resolveNotificationSettings,
+	resolveTrackingSettings,
+} from "shared/settings";
+import RichTextEditor from "~/components/editor/RichTextEditor";
+import { Field, inputClass, SegmentedControl } from "~/components/ui/Field";
+import { htmlToPlainText } from "~/lib/utils";
 import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
+import { useAppSettings, useTestGotify, useUpdateAppSettings } from "~/queries/settings";
 
-// Placeholder shown in the textarea when no custom prompt is set.
-// The authoritative default prompt lives in workers/agent/index.ts (DEFAULT_SYSTEM_PROMPT).
-const PROMPT_PLACEHOLDER = `You are an email assistant that helps manage this inbox. You read emails, draft replies, and help organize conversations.\n\nWrite like a real person. Short, direct, flowing prose. Plain text only.\n\n(Leave empty to use the full built-in default prompt)`;
+export function meta() {
+	return [{ title: "Configurações · Agentic Inbox" }];
+}
+
+const MCP_TOOLS = [
+	["list_mailboxes", "Lista as caixas"],
+	["list_emails", "Lista e-mails de uma pasta"],
+	["get_email", "Lê um e-mail completo"],
+	["get_thread", "Carrega uma conversa"],
+	["search_emails", "Busca e-mails"],
+	["draft_reply", "Cria rascunho de resposta"],
+	["create_draft", "Cria um rascunho"],
+	["update_draft", "Atualiza um rascunho"],
+	["send_reply", "Envia uma resposta"],
+	["send_email", "Envia um novo e-mail"],
+	["get_email_tracking", "Status de entrega e abertura"],
+	["mark_email_read", "Marca como lido/não lido"],
+	["move_email", "Move para outra pasta"],
+	["delete_email", "Exclui um e-mail"],
+] as const;
+
+function Section({
+	icon,
+	title,
+	description,
+	children,
+	badge,
+}: {
+	icon: ReactNode;
+	title: string;
+	description?: ReactNode;
+	children: ReactNode;
+	badge?: ReactNode;
+}) {
+	return (
+		<section className="overflow-hidden rounded-2xl bg-kumo-base ring-1 ring-kumo-line">
+			<div className="flex items-start gap-3.5 border-b border-kumo-line px-5 py-4">
+				<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-kumo-brand/15 text-kumo-brand ring-1 ring-kumo-brand/25">
+					{icon}
+				</div>
+				<div className="min-w-0 flex-1">
+					<div className="flex items-center gap-2">
+						<h2 className="text-[15px] font-semibold text-kumo-default">{title}</h2>
+						{badge}
+					</div>
+					{description && <p className="mt-0.5 text-[13px] leading-relaxed text-kumo-subtle">{description}</p>}
+				</div>
+			</div>
+			<div className="space-y-5 px-5 py-5">{children}</div>
+		</section>
+	);
+}
+
+function ToggleRow({
+	title,
+	description,
+	checked,
+	onChange,
+	disabled,
+}: {
+	title: string;
+	description?: ReactNode;
+	checked: boolean;
+	onChange: (v: boolean) => void;
+	disabled?: boolean;
+}) {
+	return (
+		<div className={`flex items-start justify-between gap-4 ${disabled ? "opacity-50" : ""}`}>
+			<div className="min-w-0">
+				<div className="text-sm font-medium text-kumo-default">{title}</div>
+				{description && <div className="mt-0.5 text-xs leading-relaxed text-kumo-subtle">{description}</div>}
+			</div>
+			<Switch checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={title} />
+		</div>
+	);
+}
+
+function Callout({ tone = "info", children }: { tone?: "info" | "warning" | "success" | "danger"; children: ReactNode }) {
+	const styles = {
+		info: "bg-kumo-info/10 text-kumo-strong ring-kumo-info/25",
+		warning: "bg-kumo-warning/10 text-kumo-strong ring-kumo-warning/25",
+		success: "bg-kumo-success/10 text-kumo-success ring-kumo-success/25",
+		danger: "bg-kumo-danger/10 text-kumo-danger ring-kumo-danger/25",
+	}[tone];
+	const Icon = tone === "success" ? CheckCircleIcon : tone === "info" ? InfoIcon : WarningCircleIcon;
+	const iconColor = { info: "text-kumo-info", warning: "text-kumo-warning", success: "", danger: "" }[tone];
+	return (
+		<div className={`flex gap-2.5 rounded-xl px-3.5 py-3 text-xs leading-relaxed ring-1 ${styles}`}>
+			<Icon size={16} className={`mt-px shrink-0 ${iconColor}`} />
+			<div className="min-w-0 flex-1">{children}</div>
+		</div>
+	);
+}
+
+function CopyField({ value }: { value: string }) {
+	const [copied, setCopied] = useState(false);
+	return (
+		<div className="flex items-center gap-2 rounded-lg bg-kumo-recessed py-1 pl-3 pr-1 ring-1 ring-kumo-line">
+			<code className="min-w-0 flex-1 truncate font-mono text-xs text-kumo-default">{value}</code>
+			<Tooltip content={copied ? "Copiado!" : "Copiar"} asChild>
+				<Button
+					variant="ghost"
+					shape="square"
+					size="sm"
+					aria-label="Copiar"
+					icon={copied ? <CheckIcon size={14} className="text-kumo-success" /> : <CopyIcon size={14} />}
+					onClick={async () => {
+						try {
+							await navigator.clipboard.writeText(value);
+							setCopied(true);
+							setTimeout(() => setCopied(false), 1800);
+						} catch {
+							/* área de transferência indisponível */
+						}
+					}}
+				/>
+			</Tooltip>
+		</div>
+	);
+}
+
+type PublicCheck = { state: "idle" } | { state: "checking" } | { state: "ok" } | { state: "blocked"; message: string };
 
 export default function SettingsRoute() {
 	const { mailboxId } = useParams<{ mailboxId: string }>();
 	const toastManager = useKumoToastManager();
 	const { data: mailbox } = useMailbox(mailboxId);
-	const updateMailboxMutation = useUpdateMailbox();
+	const { data: savedAppSettings } = useAppSettings();
+	const updateMailbox = useUpdateMailbox();
+	const updateAppSettings = useUpdateAppSettings();
+	const testGotify = useTestGotify();
 
+	const origin = typeof window !== "undefined" ? window.location.origin : "";
+
+	// Caixa
 	const [displayName, setDisplayName] = useState("");
-	const [agentPrompt, setAgentPrompt] = useState("");
+	const [signatureEnabled, setSignatureEnabled] = useState(false);
+	const [signatureHtml, setSignatureHtml] = useState("");
+	const [trackOpensDefault, setTrackOpensDefault] = useState(false);
+	const [notifications, setNotifications] = useState<MailboxNotificationSettings>(resolveNotificationSettings(null));
+	// Global
+	const [app, setApp] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+	const [showToken, setShowToken] = useState(false);
+	const [publicCheck, setPublicCheck] = useState<PublicCheck>({ state: "idle" });
 	const [isSaving, setIsSaving] = useState(false);
 
 	useEffect(() => {
-		if (mailbox) {
-			setDisplayName(mailbox.settings?.fromName || mailbox.name || "");
-			setAgentPrompt(mailbox.settings?.agentSystemPrompt || "");
-		}
+		if (!mailbox) return;
+		const s = mailbox.settings ?? {};
+		setDisplayName(s.fromName || mailbox.name || "");
+		setSignatureEnabled(Boolean(s.signature?.enabled));
+		setSignatureHtml(s.signature?.html || (s.signature?.text ? `<p>${s.signature.text.replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p>` : ""));
+		setTrackOpensDefault(resolveTrackingSettings(s.tracking).opens);
+		setNotifications(resolveNotificationSettings(s.notifications));
 	}, [mailbox]);
+
+	useEffect(() => {
+		if (savedAppSettings) setApp(savedAppSettings);
+	}, [savedAppSettings]);
+
+	const appDirty = useMemo(
+		() => savedAppSettings !== undefined && JSON.stringify(savedAppSettings) !== JSON.stringify(app),
+		[savedAppSettings, app],
+	);
+
+	const effectivePublicUrl = app.publicUrl || origin;
+	const mcpUrl = `${origin}/mcp`;
+
+	const setGotify = (patch: Partial<AppSettings["gotify"]>) => setApp((a) => ({ ...a, gotify: { ...a.gotify, ...patch } }));
 
 	const handleSave = async () => {
 		if (!mailbox || !mailboxId) return;
 		setIsSaving(true);
-		const settings = {
-			...mailbox.settings,
-			fromName: displayName,
-			agentSystemPrompt: agentPrompt.trim() || undefined,
-		};
 		try {
-			await updateMailboxMutation.mutateAsync({ mailboxId, settings });
-			toastManager.add({ title: "Settings saved!" });
-		} catch {
+			await updateMailbox.mutateAsync({
+				mailboxId,
+				settings: {
+					...mailbox.settings,
+					fromName: displayName.trim(),
+					signature: {
+						enabled: signatureEnabled,
+						html: signatureHtml,
+						text: signatureHtml ? htmlToPlainText(signatureHtml) : "",
+					},
+					tracking: { opens: trackOpensDefault },
+					notifications,
+					agentSystemPrompt: undefined,
+				},
+			});
+			// Sem URL pública salva, as notificações não teriam link e o MCP não
+			// conseguiria rastrear aberturas; usa o endereço atual como padrão.
+			const nextApp = app.publicUrl ? app : { ...app, publicUrl: origin };
+			if (appDirty || !savedAppSettings?.publicUrl) await updateAppSettings.mutateAsync(nextApp);
+			toastManager.add({ title: "Configurações salvas" });
+		} catch (err) {
 			toastManager.add({
-				title: "Failed to save settings",
+				title: "Não foi possível salvar",
+				description: err instanceof Error ? err.message : undefined,
 				variant: "error",
 			});
 		} finally {
@@ -50,8 +239,39 @@ export default function SettingsRoute() {
 		}
 	};
 
-	const handleResetPrompt = () => {
-		setAgentPrompt("");
+	const handleTestGotify = async () => {
+		try {
+			await testGotify.mutateAsync({ ...app, gotify: { ...app.gotify, enabled: true } });
+			toastManager.add({ title: "Notificação de teste enviada", description: "Confira o seu celular." });
+		} catch (err) {
+			toastManager.add({
+				title: "Falha no teste do Gotify",
+				description: err instanceof Error ? err.message : undefined,
+				variant: "error",
+			});
+		}
+	};
+
+	const checkPublicAccess = async () => {
+		setPublicCheck({ state: "checking" });
+		try {
+			const res = await fetch(`${effectivePublicUrl}/t/ping`, { credentials: "omit", redirect: "manual", cache: "no-store" });
+			if (res.type === "opaqueredirect" || res.status === 302 || res.status === 401 || res.status === 403) {
+				setPublicCheck({
+					state: "blocked",
+					message: "O Cloudflare Access está bloqueando /t/*. Crie uma política “Bypass” para esse caminho.",
+				});
+				return;
+			}
+			const text = await res.text().catch(() => "");
+			if (res.ok && text.trim() === "ok") setPublicCheck({ state: "ok" });
+			else setPublicCheck({ state: "blocked", message: `Resposta inesperada (${res.status}). Confira a URL pública.` });
+		} catch {
+			setPublicCheck({
+				state: "blocked",
+				message: "Não foi possível acessar o endereço. Ele pode estar bloqueado pelo Access (CORS) ou indisponível.",
+			});
+		}
 	};
 
 	if (!mailbox) {
@@ -62,74 +282,258 @@ export default function SettingsRoute() {
 		);
 	}
 
-	const isCustomPrompt = agentPrompt.trim().length > 0;
-
 	return (
-		<div className="max-w-2xl px-4 py-4 md:px-8 md:py-6 h-full overflow-y-auto">
-			<h1 className="text-lg font-semibold text-kumo-default mb-6">Settings</h1>
-
-			<div className="space-y-6">
-				{/* Account */}
-				<div className="rounded-lg border border-kumo-line bg-kumo-base p-5">
-					<div className="text-sm font-medium text-kumo-default mb-4">
-						Account
-					</div>
-					<div className="space-y-3">
-						<Input
-							label="Display Name"
-							value={displayName}
-							onChange={(e) => setDisplayName(e.target.value)}
-						/>
-						<Input label="Email" type="email" value={mailbox.email} disabled />
-					</div>
+		<div className="h-full overflow-y-auto">
+			<div className="mx-auto max-w-3xl px-4 pb-28 pt-6 md:px-8 md:pt-8">
+				<div className="mb-6">
+					<h1 className="text-xl font-semibold tracking-tight text-kumo-default">Configurações</h1>
+					<p className="mt-1 text-sm text-kumo-subtle">
+						Preferências de <span className="text-kumo-strong">{mailbox.email}</span>. Itens marcados como globais valem para todas as caixas.
+					</p>
 				</div>
 
-				{/* Agent System Prompt */}
-				<div className="rounded-lg border border-kumo-line bg-kumo-base p-5">
-					<div className="flex items-center justify-between mb-4">
-						<div className="flex items-center gap-2">
-							<RobotIcon size={16} weight="duotone" className="text-kumo-subtle" />
-							<span className="text-sm font-medium text-kumo-default">
-								AI Agent Prompt
-							</span>
-							{isCustomPrompt ? (
-								<Badge variant="primary">Custom</Badge>
-							) : (
-								<Badge variant="secondary">Default</Badge>
-							)}
+				<div className="space-y-5">
+					{/* Conta */}
+					<Section icon={<UserCircleIcon size={20} weight="duotone" />} title="Conta" description="Como você aparece para quem recebe seus e-mails.">
+						<div className="grid gap-4 sm:grid-cols-2">
+							<Field label="Nome de exibição" htmlFor="display-name">
+								<input id="display-name" className={inputClass} value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Seu nome" />
+							</Field>
+							<Field label="Endereço" htmlFor="mailbox-email">
+								<input id="mailbox-email" className={inputClass} value={mailbox.email} disabled />
+							</Field>
 						</div>
-						{isCustomPrompt && (
-							<Button
-								variant="ghost"
-								size="xs"
-								icon={<ArrowCounterClockwiseIcon size={14} />}
-								onClick={handleResetPrompt}
-							>
-								Reset to default
-							</Button>
-						)}
-					</div>
-					<p className="text-xs text-kumo-subtle mb-3">
-						Customize how the AI agent behaves for this mailbox.
-						Leave empty to use the built-in default prompt.
-					</p>
-					<textarea
-						value={agentPrompt}
-						onChange={(e) => setAgentPrompt(e.target.value)}
-						placeholder={PROMPT_PLACEHOLDER}
-						rows={12}
-						className="w-full resize-y rounded-lg border border-kumo-line bg-kumo-recessed px-3 py-2 text-xs text-kumo-default placeholder:text-kumo-subtle focus:outline-none focus:ring-1 focus:ring-kumo-ring font-mono leading-relaxed"
-					/>
-					<p className="text-xs text-kumo-subtle mt-2">
-						The prompt is sent as the system message to the AI model.
-						It controls the agent's personality, writing style, and behavior rules.
-					</p>
-				</div>
+					</Section>
 
-				{/* Save */}
-				<div className="flex justify-end">
+					{/* Assinatura */}
+					<Section icon={<SignatureIcon size={20} weight="duotone" />} title="Assinatura" description="Adicionada automaticamente ao final de novas mensagens, respostas e encaminhamentos.">
+						<ToggleRow title="Usar assinatura" checked={signatureEnabled} onChange={setSignatureEnabled} />
+						<div className={`overflow-hidden rounded-xl ring-1 ring-kumo-line ${signatureEnabled ? "" : "pointer-events-none opacity-50"}`}>
+							<RichTextEditor value={signatureHtml} onChange={setSignatureHtml} compact minHeight={110} autoFocusStart={false} placeholder="Ex.: Seu nome · (11) 99999-9999 · seusite.com" />
+						</div>
+					</Section>
+
+					{/* Rastreamento */}
+					<Section
+						icon={<EyeIcon size={20} weight="duotone" />}
+						title="Confirmação de entrega e abertura"
+						description="Acompanhe se seus e-mails foram aceitos para entrega e quando foram abertos."
+					>
+						<Callout>
+							<strong className="text-kumo-default">Entrega:</strong> todo envio registra se o Cloudflare Email Service aceitou a mensagem (ou o erro, se falhar).{" "}
+							<strong className="text-kumo-default">Abertura:</strong> um pixel invisível é incluído no e-mail; quando o destinatário carrega as imagens, a abertura é registrada.
+							Recibos de leitura padrão (MDN) não são suportados pelo Email Service.
+						</Callout>
+
+						<ToggleRow
+							title="Rastrear abertura por padrão"
+							description="Define o estado inicial do botão “Rastrear abertura” no editor. Também vale para envios pelo MCP."
+							checked={trackOpensDefault}
+							onChange={setTrackOpensDefault}
+						/>
+
+						<Field
+							label={
+								<>
+									URL pública <span className="rounded bg-kumo-fill px-1.5 py-px text-[10px] font-semibold uppercase tracking-wider text-kumo-subtle">global</span>
+								</>
+							}
+							htmlFor="public-url"
+							hint={
+								<>
+									Usada no pixel de abertura e nos links das notificações. Se vazio, usa o endereço atual ({origin || "—"}). O caminho{" "}
+									<code className="rounded bg-kumo-fill px-1 text-kumo-strong">/t/*</code> precisa estar liberado no Cloudflare Access.
+								</>
+							}
+						>
+							<div className="flex flex-col gap-2 sm:flex-row">
+								<input
+									id="public-url"
+									className={inputClass}
+									value={app.publicUrl}
+									placeholder={origin || "https://inbox.seudominio.com"}
+									onChange={(e) => {
+										setApp((a) => ({ ...a, publicUrl: e.target.value }));
+										setPublicCheck({ state: "idle" });
+									}}
+								/>
+								<Button
+									type="button"
+									variant="secondary"
+									icon={<GlobeIcon size={15} />}
+									loading={publicCheck.state === "checking"}
+									onClick={checkPublicAccess}
+									className="shrink-0"
+								>
+									Testar acesso público
+								</Button>
+							</div>
+						</Field>
+						{publicCheck.state === "ok" && (
+							<Callout tone="success">Tudo certo: o pixel de rastreamento está acessível publicamente.</Callout>
+						)}
+						{publicCheck.state === "blocked" && (
+							<Callout tone="danger">
+								{publicCheck.message}
+								<div className="mt-1 text-kumo-subtle">
+									Zero Trust → Access → Aplicações → adicione uma aplicação para <code>{effectivePublicUrl.replace(/^https?:\/\//, "")}/t/*</code> com
+									política de ação <strong>Bypass</strong> para “Everyone”.
+								</div>
+							</Callout>
+						)}
+					</Section>
+
+					{/* Notificações */}
+					<Section
+						icon={<BellRingingIcon size={20} weight="duotone" />}
+						title="Notificações no celular (Gotify)"
+						description={
+							<>
+								Receba avisos push pelo{" "}
+								<a href="https://gotify.net" target="_blank" rel="noreferrer" className="text-kumo-link hover:underline">
+									Gotify
+								</a>
+								. Crie um aplicativo no seu servidor Gotify e cole o token abaixo.
+							</>
+						}
+						badge={<span className="rounded bg-kumo-fill px-1.5 py-px text-[10px] font-semibold uppercase tracking-wider text-kumo-subtle">servidor global</span>}
+					>
+						<ToggleRow title="Ativar notificações" checked={app.gotify.enabled} onChange={(v) => setGotify({ enabled: v })} />
+
+						<div className={`space-y-4 ${app.gotify.enabled ? "" : "pointer-events-none opacity-50"}`}>
+							<div className="grid gap-4 sm:grid-cols-2">
+								<Field label="Servidor Gotify" htmlFor="gotify-url">
+									<input
+										id="gotify-url"
+										className={inputClass}
+										value={app.gotify.url}
+										placeholder="https://gotify.seudominio.com"
+										onChange={(e) => setGotify({ url: e.target.value })}
+									/>
+								</Field>
+								<Field label="Token do aplicativo" htmlFor="gotify-token">
+									<div className="relative">
+										<input
+											id="gotify-token"
+											type={showToken ? "text" : "password"}
+											className={`${inputClass} pr-10 font-mono`}
+											value={app.gotify.token}
+											placeholder="AbCdEf123…"
+											autoComplete="off"
+											onChange={(e) => setGotify({ token: e.target.value })}
+										/>
+										<button
+											type="button"
+											onClick={() => setShowToken((v) => !v)}
+											aria-label={showToken ? "Ocultar token" : "Mostrar token"}
+											className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1.5 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
+										>
+											{showToken ? <EyeSlashIcon size={15} /> : <EyeIcon size={15} />}
+										</button>
+									</div>
+								</Field>
+							</div>
+
+							<Field label={`Prioridade padrão: ${app.gotify.priority}`} hint="No app Android do Gotify: 0 não alerta · 1–3 silenciosa · 4–7 normal (com som) · 8–10 alta (aparece em destaque). Falhas de envio usam no mínimo 8.">
+								<input
+									type="range"
+									min={0}
+									max={10}
+									value={app.gotify.priority}
+									onChange={(e) => setGotify({ priority: Number(e.target.value) })}
+									className="w-full accent-[var(--color-kumo-brand)]"
+								/>
+							</Field>
+
+							<div className="flex flex-wrap items-center gap-2">
+								<Button
+									type="button"
+									variant="secondary"
+									icon={<PaperPlaneTiltIcon size={15} />}
+									loading={testGotify.isPending}
+									disabled={!app.gotify.url || !app.gotify.token}
+									onClick={handleTestGotify}
+								>
+									Enviar notificação de teste
+								</Button>
+								<span className="text-xs text-kumo-subtle">Usa os valores preenchidos, mesmo antes de salvar.</span>
+							</div>
+
+							<div className="rounded-xl bg-kumo-recessed p-4 ring-1 ring-kumo-line">
+								<div className="mb-3 text-xs font-semibold uppercase tracking-wider text-kumo-subtle">Avisar nesta caixa quando…</div>
+								<div className="space-y-4">
+									<ToggleRow
+										title="Chegar um novo e-mail"
+										description="Mostra remetente, assunto e um trecho da mensagem."
+										checked={notifications.newEmail}
+										onChange={(v) => setNotifications((n) => ({ ...n, newEmail: v }))}
+									/>
+									<div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+										<div>
+											<div className="text-sm font-medium text-kumo-default">Um e-mail rastreado for aberto</div>
+											<div className="mt-0.5 text-xs text-kumo-subtle">Aberturas suspeitas (robôs, pré-carregamento) não geram aviso.</div>
+										</div>
+										<SegmentedControl
+											size="xs"
+											value={notifications.opens}
+											onChange={(v) => setNotifications((n) => ({ ...n, opens: v }))}
+											options={[
+												{ value: "off", label: "Nunca" },
+												{ value: "first", label: "1ª abertura" },
+												{ value: "all", label: "Todas" },
+											]}
+										/>
+									</div>
+									<ToggleRow
+										title="Um envio falhar"
+										description="Útil principalmente para envios feitos por ferramentas de IA via MCP."
+										checked={notifications.failures}
+										onChange={(v) => setNotifications((n) => ({ ...n, failures: v }))}
+									/>
+								</div>
+							</div>
+						</div>
+					</Section>
+
+					{/* MCP */}
+					<Section
+						icon={<PlugsConnectedIcon size={20} weight="duotone" />}
+						title="Integração MCP"
+						description="Conecte assistentes de IA (Claude Code, Cursor etc.) para ler, buscar, rascunhar e enviar e-mails desta aplicação."
+					>
+						<Field label="URL do servidor">
+							<CopyField value={mcpUrl} />
+						</Field>
+						<Field label="Adicionar ao Claude Code">
+							<CopyField value={`claude mcp add --transport http agentic-inbox ${mcpUrl}`} />
+						</Field>
+						<Callout tone="warning">
+							O endpoint <code>/mcp</code> fica atrás do Cloudflare Access. Clientes MCP precisam de um token de serviço do Access
+							(cabeçalhos <code>CF-Access-Client-Id</code> e <code>CF-Access-Client-Secret</code>) ou de uma política que permita o acesso.
+							Quem acessa o MCP pode operar em qualquer caixa.
+						</Callout>
+						<div>
+							<div className="mb-2 text-xs font-semibold uppercase tracking-wider text-kumo-subtle">Ferramentas disponíveis</div>
+							<div className="grid gap-px overflow-hidden rounded-xl bg-kumo-line ring-1 ring-kumo-line sm:grid-cols-2">
+								{MCP_TOOLS.map(([name, desc]) => (
+									<div key={name} className="flex items-center gap-2.5 bg-kumo-base px-3 py-2">
+										<WrenchIcon size={12} className="shrink-0 text-kumo-brand" />
+										<code className="truncate text-xs text-kumo-default">{name}</code>
+										<span className="ml-auto truncate text-[11px] text-kumo-subtle">{desc}</span>
+									</div>
+								))}
+							</div>
+						</div>
+					</Section>
+				</div>
+			</div>
+
+			{/* Barra de salvar */}
+			<div className="pointer-events-none sticky bottom-0 flex justify-center px-4 pb-4">
+				<div className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-kumo-elevated/95 py-2 pl-4 pr-2 shadow-2xl shadow-black/50 ring-1 ring-kumo-line backdrop-blur">
+					<span className="text-xs text-kumo-subtle">{appDirty ? "Há alterações globais não salvas" : "Salve para aplicar as alterações"}</span>
 					<Button variant="primary" onClick={handleSave} loading={isSaving}>
-						Save Changes
+						Salvar alterações
 					</Button>
 				</div>
 			</div>

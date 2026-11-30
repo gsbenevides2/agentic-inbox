@@ -5,11 +5,36 @@
 import DOMPurify from "dompurify";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+export type EmailRenderTheme = "dark" | "light";
+
 interface EmailIframeProps {
 	body: string;
 	/** When true, iframe auto-sizes to content height instead of filling parent */
 	autoSize?: boolean;
+	/**
+	 * "dark": adapta a mensagem ao tema escuro (inverte cores e preserva imagens).
+	 * "light": mostra a mensagem como o remetente a criou.
+	 */
+	theme?: EmailRenderTheme;
+	/** Padding interno (px) quando não for autoSize. */
+	padding?: number;
+	/** Permite tags <style> (usado na pré-visualização do editor HTML). */
+	allowStyles?: boolean;
+	title?: string;
 }
+
+/**
+ * Filtro de "modo escuro" aplicado ao documento do e-mail. O contraste 0.86
+ * faz o branco virar ~#121212, próximo do fundo do painel. Imagens recebem o
+ * filtro inverso para manter as cores originais.
+ */
+const DARK_FILTER_CSS = `
+html { filter: invert(1) hue-rotate(180deg) contrast(0.86); }
+img, video, picture, canvas, svg image, iframe,
+[style*="background-image"], [background] {
+	filter: contrast(1.163) hue-rotate(180deg) invert(1);
+}
+`;
 
 /**
  * Renders email HTML inside a sandboxed iframe.
@@ -27,7 +52,14 @@ interface EmailIframeProps {
  * - A strict CSP meta tag blocks external resource loads inside the
  *   iframe as a defense-in-depth layer.
  */
-export default function EmailIframe({ body, autoSize }: EmailIframeProps) {
+export default function EmailIframe({
+	body,
+	autoSize,
+	theme = "light",
+	padding = 24,
+	allowStyles = false,
+	title = "Conteúdo do e-mail",
+}: EmailIframeProps) {
 	const iframeRef = useRef<HTMLIFrameElement>(null);
 	const [height, setHeight] = useState(autoSize ? 100 : 0);
 
@@ -57,16 +89,17 @@ export default function EmailIframe({ body, autoSize }: EmailIframeProps) {
 
 	useEffect(() => {
 		const iframe = iframeRef.current;
-		if (!iframe || !body) return;
+		if (!iframe) return;
 
-		const cleanBody = DOMPurify.sanitize(body, {
+		const cleanBody = DOMPurify.sanitize(body || "", {
 			USE_PROFILES: { html: true },
-			FORBID_TAGS: ["style"],
+			FORBID_TAGS: allowStyles ? [] : ["style"],
+			ADD_TAGS: allowStyles ? ["style"] : [],
 			ADD_ATTR: ["target"],
 			FORCE_BODY: true,
 		});
 
-		const padding = autoSize ? "0" : "24px";
+		const pad = autoSize ? "0" : `${padding}px`;
 
 		// Height-reporting script: sends body.scrollHeight to the parent.
 		// Runs inside the opaque-origin sandbox so it has zero access to
@@ -91,6 +124,7 @@ export default function EmailIframe({ body, autoSize }: EmailIframeProps) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<base target="_blank">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: cid: https:; script-src 'unsafe-inline';">
 <style>
 * { box-sizing: border-box; }
@@ -104,7 +138,7 @@ body {
 	line-height: 1.6;
 	color: #1a1a1a;
 	background: #ffffff;
-	padding: ${padding};
+	padding: ${pad};
 	margin: 0;
 	word-wrap: break-word;
 	overflow-wrap: break-word;
@@ -133,19 +167,24 @@ td, th { padding: 4px 8px; }
 p { margin: 4px 0; }
 h1, h2, h3 { margin: 8px 0 4px; }
 ul, ol { padding-left: 20px; margin: 4px 0; }
+${theme === "dark" ? DARK_FILTER_CSS : ""}
 </style>
 </head>
 <body>${cleanBody}${heightScript}</body>
 </html>`;
-	}, [body, autoSize]);
+	}, [body, autoSize, theme, padding, allowStyles]);
 
 	return (
 		<iframe
 			ref={iframeRef}
 			className="block w-full border-0"
-			style={autoSize ? { height: `${height}px` } : { height: "100%" }}
-			sandbox="allow-scripts allow-popups allow-top-navigation-by-user-activation"
-			title="Email content"
+			style={{
+				...(autoSize ? { height: `${height}px` } : { height: "100%" }),
+				background: theme === "dark" ? "#121212" : "#ffffff",
+				colorScheme: "light",
+			}}
+			sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
+			title={title}
 		/>
 	);
 }

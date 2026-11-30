@@ -13,11 +13,11 @@ export default function NotFoundRoute() {
 		<div className="flex items-center justify-center min-h-screen">
 			<Empty
 				icon={<WarningIcon size={48} className="text-kumo-inactive" />}
-				title="404 -- Page Not Found"
-				description="The page you're looking for doesn't exist."
+				title="404 — Página não encontrada"
+				description="A página que você procura não existe."
 				contents={
 					<Button variant="primary" size="sm" onClick={() => navigate("/")}>
-						Go Home
+						Voltar ao início
 					</Button>
 				}
 			/>

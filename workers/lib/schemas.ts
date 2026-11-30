@@ -84,9 +84,11 @@ export const SendEmailRequestSchema = z
 		in_reply_to: z.string().optional(),
 		references: z.array(z.string()).optional(),
 		thread_id: z.string().optional(),
+		/** Opções de rastreamento (pixel de abertura). */
+		tracking: z.object({ opens: z.boolean() }).optional(),
 	})
 	.refine((data) => data.html || data.text, {
-		message: "Either 'html' or 'text' must be provided",
+		message: "Informe o corpo do e-mail ('html' ou 'text').",
 	});
 
 export const SendEmailResponseSchema = z.object({

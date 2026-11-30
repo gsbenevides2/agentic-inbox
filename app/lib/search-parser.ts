@@ -5,6 +5,9 @@
 /**
  * Parse a Gmail-style search query into structured filters.
  *
+ * Também aceita operadores em português: de:, para:, assunto:, em:/pasta:,
+ * é:naolido, é:favorito, tem:anexo, antes:, depois:.
+ *
  * Supported operators:
  *   from:user@example.com    — filter by sender
  *   to:user@example.com      — filter by recipient
@@ -33,36 +36,60 @@ export interface ParsedSearch {
 	date_end?: string;
 }
 
-// Matches operator:value or operator:"quoted value"
-const OPERATOR_RE =
-	/\b(from|to|subject|in|is|has|before|after):(?:"([^"]*?)"|(\S+))/gi;
+// Operadores aceitos (inglês e português) → operador canônico
+const OPERATOR_ALIASES: Record<string, string> = {
+	from: "from", de: "from",
+	to: "to", para: "to",
+	subject: "subject", assunto: "subject",
+	in: "in", em: "in", pasta: "in",
+	is: "is", "é": "is", e: "is", esta: "is", "está": "is",
+	has: "has", tem: "has",
+	before: "before", antes: "before", ate: "before", "até": "before",
+	after: "after", depois: "after", desde: "after",
+};
+
+const FOLDER_ALIASES: Record<string, string> = {
+	entrada: "inbox", "caixa-de-entrada": "inbox",
+	enviados: "sent", enviado: "sent",
+	rascunhos: "draft", rascunho: "draft", drafts: "draft",
+	arquivados: "archive", arquivo: "archive", arquivado: "archive",
+	lixeira: "trash",
+};
+
+const OP_NAMES = Object.keys(OPERATOR_ALIASES)
+	.sort((a, b) => b.length - a.length)
+	.map((op) => op.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+	.join("|");
+
+// Matches operator:value or operator:"quoted value" (precedido de início ou espaço)
+const OPERATOR_RE = new RegExp(`(^|\\s)(${OP_NAMES}):(?:"([^"]*?)"|(\\S+))`, "gi");
+
+/** Remove os operadores, deixando apenas o texto livre (usado para realce). */
+export function stripSearchOperators(input: string): string {
+	return input.replace(new RegExp(OPERATOR_RE.source, "gi"), " ").replace(/\s+/g, " ").trim();
+}
+
+function normalizeFlag(value: string): string {
+	return value
+		.toLowerCase()
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.replace(/[^a-z]/g, "");
+}
 
 export function parseSearchQuery(input: string): ParsedSearch {
 	const result: ParsedSearch = { query: "" };
-
-	// Extract all operators
-	let remaining = input;
+	const matches: { op: string; value: string }[] = [];
+	const re = new RegExp(OPERATOR_RE.source, "gi");
 	let match: RegExpExecArray | null;
-
-	// Reset lastIndex since we reuse the regex
-	OPERATOR_RE.lastIndex = 0;
-	const matches: { fullMatch: string; op: string; value: string }[] = [];
-
-	while ((match = OPERATOR_RE.exec(input)) !== null) {
-		const op = match[1].toLowerCase();
-		const value = match[2] ?? match[3]; // quoted or unquoted
-		matches.push({ fullMatch: match[0], op, value });
+	while ((match = re.exec(input)) !== null) {
+		const op = OPERATOR_ALIASES[match[2].toLowerCase()];
+		const value = match[3] ?? match[4] ?? "";
+		if (op) matches.push({ op, value });
 	}
 
-	// Remove matched operators from the input to get the free-text query
-	for (const m of matches) {
-		remaining = remaining.replace(m.fullMatch, "");
-	}
+	result.query = stripSearchOperators(input);
 
-	// Clean up remaining text as the free-text query
-	result.query = remaining.replace(/\s+/g, " ").trim();
-
-	// Apply operators
 	for (const { op, value } of matches) {
 		switch (op) {
 			case "from":
@@ -74,27 +101,37 @@ export function parseSearchQuery(input: string): ParsedSearch {
 			case "subject":
 				result.subject = value;
 				break;
-			case "in":
-				result.folder = value.toLowerCase();
+			case "in": {
+				const v = value.toLowerCase();
+				result.folder = FOLDER_ALIASES[v] ?? v;
 				break;
+			}
 			case "is":
-				switch (value.toLowerCase()) {
+				switch (normalizeFlag(value)) {
 					case "unread":
+					case "naolido":
+					case "naolida":
 						result.is_read = false;
 						break;
 					case "read":
+					case "lido":
+					case "lida":
 						result.is_read = true;
 						break;
 					case "starred":
+					case "favorito":
+					case "estrela":
+					case "comestrela":
 						result.is_starred = true;
 						break;
 					case "unstarred":
+					case "semestrela":
 						result.is_starred = false;
 						break;
 				}
 				break;
 			case "has":
-				if (value.toLowerCase() === "attachment") {
+				if (["attachment", "anexo", "anexos"].includes(normalizeFlag(value))) {
 					result.has_attachment = true;
 				}
 				break;

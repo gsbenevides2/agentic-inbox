@@ -10,9 +10,9 @@
 		"nodejs_compat"
 	],
 	"vars": {
-		// Production deploys must also define POLICY_AUD and TEAM_DOMAIN.
-		// TEAM_DOMAIN may be the base Access URL or the full /cdn-cgi/access/certs URL.
-		// The worker now fails closed outside local development if Access is not configured.
+		// Em produção também é preciso definir os secrets POLICY_AUD e TEAM_DOMAIN.
+		// TEAM_DOMAIN pode ser a URL base do Access ou a URL completa /cdn-cgi/access/certs.
+		// Fora do ambiente de desenvolvimento o worker recusa requisições se o Access não estiver configurado.
 		"DOMAINS": "example.com",
 		"EMAIL_ADDRESSES": []
 	},
@@ -29,18 +29,11 @@
 			"preview_bucket_name": "agentic-inbox"
 		}
 	],
-	"ai": {
-		"binding": "AI"
-	},
 	"durable_objects": {
 		"bindings": [
 			{
 				"name": "MAILBOX",
 				"class_name": "MailboxDO"
-			},
-			{
-				"name": "EMAIL_AGENT",
-				"class_name": "EmailAgent"
 			},
 			{
 				"name": "EMAIL_MCP",
@@ -65,6 +58,13 @@
 			"tag": "v3",
 			"new_sqlite_classes": [
 				"EmailMCP"
+			]
+		},
+		{
+			// O agente de IA foi removido; apenas o servidor MCP permanece.
+			"tag": "v4",
+			"deleted_classes": [
+				"EmailAgent"
 			]
 		}
 	]

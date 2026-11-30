@@ -3,59 +3,45 @@
 //     https://opensource.org/licenses/Apache-2.0
 
 import EmailAttachmentList from "~/components/EmailAttachmentList";
-import EmailIframe from "~/components/EmailIframe";
-import { formatDetailDate, rewriteInlineImages } from "~/lib/utils";
+import Avatar from "~/components/ui/Avatar";
 import type { Email } from "~/types";
+import { getSenderName, MessageBody, MessageDate, MessageTracking, RecipientsLine } from "./MessageParts";
 
 interface SingleMessageViewProps {
 	email: Email;
 	mailboxId?: string;
+	mailboxEmail?: string;
 	onPreviewImage: (url: string, filename: string) => void;
 }
 
-export default function SingleMessageView({
-	email,
-	mailboxId,
-	onPreviewImage,
-}: SingleMessageViewProps) {
+export default function SingleMessageView({ email, mailboxId, mailboxEmail, onPreviewImage }: SingleMessageViewProps) {
+	const isSelf = !!mailboxEmail && email.sender === mailboxEmail.toLowerCase();
+	const name = isSelf ? "Você" : getSenderName(email);
+
 	return (
-		<div className="flex flex-col h-full">
-			<div className="px-4 py-4 border-b border-kumo-line md:px-6">
-				<div className="flex items-center justify-between gap-3">
-					<div className="flex items-center gap-2.5 min-w-0">
-						<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-kumo-fill text-xs font-bold text-kumo-default">
-							{email.sender.charAt(0).toUpperCase()}
+		<div className="space-y-4 px-4 pb-8 pt-3 md:px-6">
+			<div className="flex items-start gap-3">
+				<Avatar name={name && !isSelf ? name : email.sender} size="lg" />
+				<div className="min-w-0 flex-1">
+					<div className="flex items-baseline justify-between gap-3">
+						<div className="min-w-0 truncate text-sm">
+							<span className="font-semibold text-kumo-default">{name || email.sender}</span>
+							{name && <span className="ml-1.5 text-kumo-subtle">&lt;{email.sender}&gt;</span>}
 						</div>
-						<div className="min-w-0">
-							<div className="text-sm font-medium text-kumo-default truncate">
-								{email.sender}
-							</div>
-							<div className="text-xs text-kumo-subtle">To: {email.recipient}</div>
-						</div>
+						<MessageDate date={email.date} />
 					</div>
-					<span className="text-xs text-kumo-subtle shrink-0">
-						{formatDetailDate(email.date)}
-					</span>
+					<RecipientsLine email={email} />
 				</div>
 			</div>
 
-			<div className="flex-1 min-h-0">
-				<EmailIframe
-					body={rewriteInlineImages(
-						email.body || "",
-						mailboxId || "",
-						email.id,
-						email.attachments,
-					)}
-				/>
-			</div>
+			<MessageTracking email={email} mailboxId={mailboxId} />
+			<MessageBody email={email} mailboxId={mailboxId} />
 
 			<EmailAttachmentList
 				mailboxId={mailboxId}
 				emailId={email.id}
 				attachments={email.attachments}
 				onPreviewImage={onPreviewImage}
-				className="px-4 py-3 border-t border-kumo-line shrink-0 md:px-6"
 				showHeading
 			/>
 		</div>

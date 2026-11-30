@@ -19,6 +19,7 @@ import {
 	toolSendEmail,
 	toolMarkEmailRead,
 	toolMoveEmail,
+	toolGetEmailTracking,
 } from "../lib/tools";
 import { Folders, FOLDER_TOOL_DESCRIPTION, MOVE_FOLDER_TOOL_DESCRIPTION } from "../../shared/folders";
 import type { Env } from "../types";
@@ -57,7 +58,7 @@ function mcpResult(result: Record<string, unknown>) {
 /**
  * EmailMCP — exposes email tools over the Model Context Protocol.
  *
- * Clients (ProtoAgent, Claude Code, Cursor, etc.) connect to the
+ * Clients (Claude Code, Cursor, etc.) connect to the
  * `/mcp` endpoint and can list mailboxes, read/search emails,
  * draft replies, send messages, and manage folders.
  */
@@ -206,7 +207,6 @@ export class EmailMCP extends McpAgent<Env> {
 					subject,
 					body: bodyHtml,
 					isPlainText: false,
-					runVerifyDraft: true,
 				});
 				return mcpResult(result);
 			},
@@ -241,7 +241,6 @@ export class EmailMCP extends McpAgent<Env> {
 					subject,
 					body: bodyHtml,
 					isPlainText: false,
-					runVerifyDraft: true,
 					in_reply_to,
 					thread_id,
 				});
@@ -322,8 +321,12 @@ export class EmailMCP extends McpAgent<Env> {
 				to: z.string().email().describe("Recipient email address"),
 				subject: z.string().describe("Subject line"),
 				bodyHtml: z.string().describe("The HTML body of the reply"),
+				trackOpens: z
+					.boolean()
+					.optional()
+					.describe("Embed an open-tracking pixel. Defaults to the mailbox's tracking setting."),
 			},
-			async ({ mailboxId, originalEmailId, to, subject, bodyHtml }) => {
+			async ({ mailboxId, originalEmailId, to, subject, bodyHtml, trackOpens }) => {
 				const denied = await verifyMailbox(mailboxId);
 				if (denied) return denied;
 				const result = await toolSendReply(env, mailboxId, {
@@ -331,6 +334,7 @@ export class EmailMCP extends McpAgent<Env> {
 					to,
 					subject,
 					bodyHtml,
+					trackOpens,
 				});
 				if ("error" in result) {
 					// Preserve the original MCP error format for send failures
@@ -361,14 +365,19 @@ export class EmailMCP extends McpAgent<Env> {
 				to: z.string().email().describe("Recipient email address"),
 				subject: z.string().describe("Subject line"),
 				bodyHtml: z.string().describe("The HTML body of the email"),
+				trackOpens: z
+					.boolean()
+					.optional()
+					.describe("Embed an open-tracking pixel. Defaults to the mailbox's tracking setting."),
 			},
-			async ({ mailboxId, to, subject, bodyHtml }) => {
+			async ({ mailboxId, to, subject, bodyHtml, trackOpens }) => {
 				const denied = await verifyMailbox(mailboxId);
 				if (denied) return denied;
 				const result = await toolSendEmail(env, mailboxId, {
 					to,
 					subject,
 					bodyHtml,
+					trackOpens,
 				});
 				if ("error" in result) {
 					if (typeof result.error === "string" && result.error.startsWith("Failed to send")) {
@@ -380,6 +389,22 @@ export class EmailMCP extends McpAgent<Env> {
 					return mcpResult(result);
 				}
 				return mcpText(result);
+			},
+		);
+
+		// ── get_email_tracking ─────────────────────────────────────
+		this.server.tool(
+			"get_email_tracking",
+			"Get delivery status (accepted by the mail service or not) and open-tracking data (open count, first/last open, events) for an email sent from this app.",
+			{
+				mailboxId: z.string().describe("The mailbox email address"),
+				emailId: z.string().describe("The ID of the sent email"),
+			},
+			async ({ mailboxId, emailId }) => {
+				const denied = await verifyMailbox(mailboxId);
+				if (denied) return denied;
+				const result = await toolGetEmailTracking(env, mailboxId, emailId);
+				return mcpResult(result as Record<string, unknown>);
 			},
 		);
 

@@ -1,98 +1,76 @@
 <div align="center">
   <h1>Agentic Inbox</h1>
-  <p><em>A self-hosted email client with an AI agent, running entirely on Cloudflare Workers</em></p>
+  <p><em>Cliente de e-mail auto-hospedado com servidor MCP, rodando inteiramente no Cloudflare Workers</em></p>
 </div>
 
-Agentic Inbox lets you send, receive, and manage emails through a modern web interface -- all powered by your own Cloudflare account. Incoming emails arrive via [Cloudflare Email Routing](https://developers.cloudflare.com/email-routing/), each mailbox is isolated in its own [Durable Object](https://developers.cloudflare.com/durable-objects/) with a SQLite database, and attachments are stored in [R2](https://developers.cloudflare.com/r2/).
+O Agentic Inbox permite enviar, receber e organizar e-mails por uma interface web moderna (tema escuro, em português), usando a sua própria conta Cloudflare. Os e-mails chegam pelo [Cloudflare Email Routing](https://developers.cloudflare.com/email-routing/), cada caixa fica isolada em um [Durable Object](https://developers.cloudflare.com/durable-objects/) com SQLite, e os anexos ficam no [R2](https://developers.cloudflare.com/r2/).
 
-An **AI-powered Email Agent** can read your inbox, search conversations, and draft replies -- built with the [Cloudflare Agents SDK](https://developers.cloudflare.com/agents/) and [Workers AI](https://developers.cloudflare.com/workers-ai/).
+Ferramentas de IA (Claude Code, Cursor etc.) podem operar as caixas pelo **servidor MCP** em `/mcp`.
 
-![Agentic Inbox screenshot](./demo_app.png)
+## Recursos
 
+- **Cliente de e-mail completo**: conversas, pastas, busca com filtros (em português e inglês), estrelas, arquivamento e lixeira.
+- **Editor avançado**: modo visual (títulos, cores, realce, alinhamento, listas, citações, código, links, imagens por URL) e **modo HTML** com destaque de sintaxe, pré-visualização ao vivo (desktop/celular, claro/escuro) e modelo responsivo. Anexos por clique ou arrastar e soltar.
+- **Confirmação de entrega**: cada envio registra se o Cloudflare Email Service aceitou a mensagem, ou o erro (em português) quando falha.
+- **Confirmação de abertura**: pixel de rastreamento opcional, com contagem de aberturas, cliente de e-mail e país, e filtragem de robôs/pré-carregamento.
+- **Notificações no celular via [Gotify](https://gotify.net)**: novo e-mail, abertura de e-mail rastreado e falhas de envio. Tocar na notificação abre o e-mail no app.
+- **Mensagens adaptadas ao tema escuro**, com botão para ver a versão original (clara).
+- **Assinatura** com editor visual.
+- **Servidor MCP** com 14 ferramentas (ler, buscar, rascunhar, enviar, consultar rastreamento, mover etc.).
 
-Read the blog post to learn more about Cloudflare Email Service and how to use it with the Agents SDK, MCP, and from the Wrangler CLI: [Email for Agents](https://blog.cloudflare.com/email-for-agents/).
+## Configuração
 
-## How to setup
+1. **Publique na Cloudflare** (`npm run deploy`). Defina a variável `DOMAINS` no `wrangler.jsonc` com o seu domínio.
+2. **Cloudflare Access**: ative o [Access em um clique](https://developers.cloudflare.com/changelog/post/2025-10-03-one-click-access-for-workers/) no Worker e defina os secrets `POLICY_AUD` e `TEAM_DOMAIN`.
+3. **Libere o rastreamento de abertura**: o pixel em `/t/*` é acessado pelo cliente de e-mail do destinatário, então ele precisa ficar **fora** do Access. Em Zero Trust → Access → Aplicações, crie uma aplicação para `seu-dominio/t/*` com uma política de ação **Bypass** para "Everyone". Use o botão *Testar acesso público* em Configurações para conferir.
+4. **Email Routing**: crie uma regra catch-all no domínio encaminhando para este Worker.
+5. **Email Service**: habilite o envio (binding `send_email`). Veja a [documentação](https://developers.cloudflare.com/email-service/).
+6. **Crie uma caixa** pela interface (ex.: `contato@seudominio.com`).
+7. **Notificações (opcional)**: em Configurações, informe o servidor Gotify e um token de aplicativo e clique em *Enviar notificação de teste*. Salve as configurações para gravar também a URL pública (usada nos links das notificações e no pixel).
 
-**Important**: Clicking the 'Deploy to Cloudflare' button is only one part of the setup. You must follow the **After deploying** steps as well. For a full step-by-step guide with screenshots, refer to this comment: 
-https://github.com/cloudflare/agentic-inbox/issues/4#issuecomment-4269118513
+### Conectar um cliente MCP
 
-### To set up
+```bash
+claude mcp add --transport http agentic-inbox https://seu-dominio/mcp
+```
 
-1. Deploy to Cloudflare. The deploy flow will automatically provision R2, Durable Objects, and Workers AI. You'll be prompted for **DOMAINS**, which is the domain (yourdomain.com) you want to receive emails for (email@yourdomain.com).
+O `/mcp` fica atrás do Cloudflare Access: use um [token de serviço](https://developers.cloudflare.com/cloudflare-one/identity/service-tokens/) (cabeçalhos `CF-Access-Client-Id` e `CF-Access-Client-Secret`). Quem passa pela política do Access pode operar em **qualquer** caixa: o Access é a única fronteira de confiança.
 
-     [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cloudflare/agentic-inbox)
+## Limitações conhecidas
 
-2. **Configure Cloudflare Access** -- Enable [one-click Cloudflare Access](https://developers.cloudflare.com/changelog/post/2025-10-03-one-click-access-for-workers/) on your Worker under Settings > Domains & Routes. The modal will show your `POLICY_AUD` and `TEAM_DOMAIN` values. `TEAM_DOMAIN` can be either your Access team URL or the full `.../cdn-cgi/access/certs` URL. **You must set these as secrets for your Worker.**
-3. **Set up Email Routing** -- In the Cloudflare dashboard, go to your domain > Email Routing and create a catch-all rule that forwards to this Worker
-4. **Enable Email Service** -- The worker needs the `send_email` binding to send outbound emails. See [Email Service docs](https://developers.cloudflare.com/email-routing/email-workers/send-email-workers/)
-5. **Create a mailbox** -- Visit your deployed app and create a mailbox for any address on your domain (e.g. `hello@example.com`)
+- **Recibo de leitura (MDN)**: o Cloudflare Email Service só aceita uma lista fechada de cabeçalhos e rejeita `Disposition-Notification-To`, então a confirmação de leitura padrão não é possível. A abertura é detectada apenas pelo pixel.
+- **Pixel de abertura**: clientes que bloqueiam imagens não registram abertura. O proxy do Gmail conta a primeira abertura, e o Apple Mail (Proteção de Privacidade) pode pré-carregar a imagem. Aberturas nos primeiros 10 segundos após o envio, ou vindas de robôs, ficam registradas mas não contam.
+- **Entrega**: "aceito para entrega" significa que o Email Service aceitou a mensagem. Não existe webhook de entrega final ou de devolução.
+- **Rascunhos** não guardam anexos.
 
-### Troubleshooting Access
-
-1. If you see `Invalid or expired Access token`, that usually means `POLICY_AUD` or `TEAM_DOMAIN` secrets are incorrect.
-   * Resolution: [turn Access off and back on for the Worker to get the Access modal again](https://developers.cloudflare.com/changelog/post/2025-10-03-one-click-access-for-workers/), then reset your Worker secrets to the latest `POLICY_AUD` and `TEAM_DOMAIN` values shown there.
-2. If you see `Cloudflare Access must be configured in production`, this application is intentionally enforcing Cloudflare Access so your inbox is not exposed to anyone on the internet.
-   * Resolution: enable Access using [one-click Cloudflare Access for Workers](https://developers.cloudflare.com/changelog/post/2025-10-03-one-click-access-for-workers/), then set the `POLICY_AUD` and `TEAM_DOMAIN` Worker secrets from the modal values.
-
-## Features
-
-- **Full email client** — Send and receive emails via Cloudflare Email Routing with a rich text composer, reply/forward threading, folder organization, search, and attachments
-- **Per-mailbox isolation** — Each mailbox runs in its own Durable Object with SQLite storage and R2 for attachments
-- **Built-in AI agent** — Side panel with 9 email tools for reading, searching, drafting, and sending
-- **Auto-draft on new email** — Agent automatically reads inbound emails and generates draft replies, always requiring explicit confirmation before sending
-- **Configurable and persistent** — Custom system prompts per mailbox, persistent chat history, streaming markdown responses, and tool call visibility
-
-## Stack
-
-- **Frontend:** React 19, React Router v7, Tailwind CSS, Zustand, TipTap, `@cloudflare/kumo`
-- **Backend:** Hono, Cloudflare Workers, Durable Objects (SQLite), R2, Email Routing
-- **AI Agent:** Cloudflare Agents SDK (`AIChatAgent`), AI SDK v6, Workers AI (`@cf/moonshotai/kimi-k2.5`), `react-markdown` + `remark-gfm`
-- **Auth:** Cloudflare Access JWT validation (required outside local development)
-
-## Getting Started
+## Desenvolvimento
 
 ```bash
 npm install
 npm run dev
 ```
 
-### Configuration
+O `send_email` usa binding remoto, então o `npm run dev` exige `wrangler login`.
 
-1. Set your domain in `wrangler.jsonc`
-2. Create an R2 bucket named `agentic-inbox`: `wrangler r2 bucket create agentic-inbox`
+## Atualizando de versões anteriores
 
-### Deploy
+Esta versão remove o agente de IA embutido (Durable Object `EmailAgent`, Workers AI e o painel de chat). A migração `v4` do `wrangler.jsonc` apaga a classe `EmailAgent` e, com ela, o histórico de conversas do agente. Os e-mails não são afetados. O prompt de sistema salvo por caixa é ignorado e some na próxima vez que você salvar as configurações.
 
-```bash
-npm run deploy
-```
-
-## Prerequisites
-
-- Cloudflare account with a domain
-- [Email Routing](https://developers.cloudflare.com/email-routing/) enabled for receiving
-- [Email Service](https://developers.cloudflare.com/email-service/) enabled for sending
-- [Workers AI](https://developers.cloudflare.com/workers-ai/) enabled (for the agent)
-- [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) configured for deployed/shared environments (required in production)
-
-Any user who passes the shared Cloudflare Access policy can access all mailboxes in this app by design. This includes the MCP server at `/mcp` -- external AI tools (Claude Code, Cursor, etc.) connected via MCP can operate on any mailbox by passing a `mailboxId` parameter. There is no per-mailbox authorization; the Cloudflare Access policy is the single trust boundary.
-
-## Architecture
+## Arquitetura
 
 ```
 ┌──────────────┐     ┌──────────────────┐     ┌─────────────────┐
-│   Browser    │────>│  Hono Worker     │────>│  MailboxDO      │
-│  React SPA   │     │  (API + SSR)     │     │  (SQLite + R2)  │
-│  Agent Panel │     │                  │     └─────────────────┘
-└──────┬───────┘     │  /agents/* ──────┼────>┌─────────────────┐
-       │             │                  │     │  EmailAgent DO  │
-       │ WebSocket   │                  │     │  (AIChatAgent)  │
-       └─────────────┤                  │     │  9 email tools  │
-                     │                  │────>│  Workers AI     │
-                     └──────────────────┘     └─────────────────┘
+│  Navegador   │────>│  Worker (Hono)   │────>│  MailboxDO      │
+│  React SPA   │     │  API + SSR       │     │  SQLite + R2    │
+└──────────────┘     │                  │     └─────────────────┘
+                     │  /mcp ───────────┼────>┌─────────────────┐
+  Clientes MCP ─────>│                  │     │  EmailMCP DO    │
+                     │  /t/* (público) ─┼──┐  └─────────────────┘
+  Pixel de abertura >│                  │  │
+                     └────────┬─────────┘  └─> registra abertura
+                              └──────────────> Gotify (notificações)
 ```
 
-## License
+## Licença
 
-Apache 2.0 -- see [LICENSE](LICENSE).
+Apache 2.0, veja [LICENSE](LICENSE).

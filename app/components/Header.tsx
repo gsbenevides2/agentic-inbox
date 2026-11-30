@@ -2,146 +2,157 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
-import { Button, Input, Tooltip } from "@cloudflare/kumo";
-import { GearSixIcon, ListIcon, MagnifyingGlassIcon, RobotIcon, XIcon } from "@phosphor-icons/react";
-import { type KeyboardEvent, useEffect, useState } from "react";
+import { Button, Tooltip } from "@cloudflare/kumo";
+import { ListIcon, MagnifyingGlassIcon, QuestionIcon, XIcon } from "@phosphor-icons/react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useUIStore } from "~/hooks/useUIStore";
 
+const SEARCH_TIPS = [
+	["de:ana", "remetente"],
+	["para:joao@x.com", "destinatário"],
+	["assunto:fatura", "assunto"],
+	["é:naolido", "não lidos"],
+	["é:favorito", "com estrela"],
+	["tem:anexo", "com anexo"],
+	["em:enviados", "pasta"],
+	["depois:2026-01-01", "a partir da data"],
+	["antes:2026-02-01", "até a data"],
+] as const;
+
 export default function Header() {
 	const [searchQuery, setSearchQuery] = useState("");
-	const [isSearchExpanded, setIsSearchExpanded] = useState(false);
+	const [showTips, setShowTips] = useState(false);
 	const { mailboxId } = useParams<{ mailboxId: string }>();
 	const navigate = useNavigate();
 	const location = useLocation();
 	const [searchParams] = useSearchParams();
-	const { toggleSidebar, toggleAgentPanel, isAgentPanelOpen } = useUIStore();
+	const { toggleSidebar } = useUIStore();
+	const inputRef = useRef<HTMLInputElement>(null);
 
-	// Sync search input with URL query param so it stays populated
+	const isSearchPage = location.pathname.includes("/search");
 	const urlQuery = searchParams.get("q") || "";
 	useEffect(() => {
-		if (location.pathname.includes("/search") && urlQuery) {
-			setSearchQuery(urlQuery);
-		}
-	}, [urlQuery, location.pathname]);
+		if (isSearchPage) setSearchQuery(urlQuery);
+	}, [urlQuery, isSearchPage]);
+
+	// Atalho "/" para focar a busca
+	useEffect(() => {
+		const onKey = (e: globalThis.KeyboardEvent) => {
+			if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+			const target = e.target as HTMLElement | null;
+			if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+			e.preventDefault();
+			inputRef.current?.focus();
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, []);
 
 	const performSearch = () => {
-		if (mailboxId && searchQuery.trim()) {
-			const q = searchQuery.trim();
+		const q = searchQuery.trim();
+		if (mailboxId && q) {
 			navigate(`/mailbox/${mailboxId}/search?q=${encodeURIComponent(q)}`);
-			setIsSearchExpanded(false);
+			setShowTips(false);
+			inputRef.current?.blur();
 		}
 	};
 
 	const clearSearch = () => {
 		setSearchQuery("");
-		if (location.pathname.includes("/search") && mailboxId) {
-			navigate(`/mailbox/${mailboxId}/emails/inbox`);
-		}
+		if (isSearchPage && mailboxId) navigate(`/mailbox/${mailboxId}/emails/inbox`);
 	};
 
 	const handleKeyDown = (e: KeyboardEvent) => {
-		if (e.key === "Enter") {
-			performSearch();
-		}
+		if (e.key === "Enter") performSearch();
 		if (e.key === "Escape") {
-			if (searchQuery) {
-				clearSearch();
-			} else {
-				setIsSearchExpanded(false);
-			}
+			if (searchQuery) clearSearch();
+			else inputRef.current?.blur();
 		}
 	};
 
-	const isSettingsActive = location.pathname.includes("/settings");
-
 	return (
-		<header className="flex items-center gap-2 px-3 py-2.5 bg-kumo-base border-b border-kumo-line sticky top-0 z-10 md:px-5 md:gap-4">
-			{/* Hamburger menu - mobile only */}
+		<header className="relative z-10 flex h-14 shrink-0 items-center gap-2 border-b border-kumo-line px-3 md:px-4">
 			<Button
 				variant="ghost"
 				shape="square"
 				size="sm"
 				icon={<ListIcon size={20} />}
 				onClick={toggleSidebar}
-				aria-label="Toggle sidebar"
-				className="md:hidden shrink-0"
+				aria-label="Abrir menu"
+				className="shrink-0 md:hidden"
 			/>
 
-			{/* Search - full on desktop, collapsible on mobile */}
-			<div
-				className={`flex-1 max-w-lg transition-all flex items-center gap-1 ${
-					isSearchExpanded ? "flex" : "hidden md:flex"
-				}`}
-			>
-				<div className="flex-1 relative flex items-center">
-					<Input
-						className="w-full"
-						aria-label="Search emails"
-						placeholder="Search emails... (try from:name, is:unread, has:attachment)"
-						value={searchQuery}
-						onChange={(e) => setSearchQuery(e.target.value)}
-						onKeyDown={handleKeyDown}
-					/>
-					{searchQuery && (
+			<div className="relative max-w-xl flex-1">
+				<MagnifyingGlassIcon
+					size={16}
+					className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-kumo-subtle"
+				/>
+				<input
+					ref={inputRef}
+					type="search"
+					aria-label="Buscar e-mails"
+					placeholder="Buscar e-mails"
+					value={searchQuery}
+					onChange={(e) => setSearchQuery(e.target.value)}
+					onKeyDown={handleKeyDown}
+					onFocus={() => setShowTips(true)}
+					onBlur={() => setTimeout(() => setShowTips(false), 150)}
+					className="h-9 w-full rounded-lg bg-kumo-recessed pl-9 pr-16 text-sm text-kumo-default ring-1 ring-kumo-line placeholder:text-kumo-inactive transition focus:bg-kumo-control focus:outline-none focus:ring-2 focus:ring-kumo-brand/50 [&::-webkit-search-cancel-button]:hidden"
+				/>
+				<div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
+					{searchQuery ? (
 						<button
 							type="button"
 							onClick={clearSearch}
-							className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-kumo-subtle hover:text-kumo-default hover:bg-kumo-tint transition-colors"
-							aria-label="Clear search"
+							className="rounded p-1 text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default"
+							aria-label="Limpar busca"
 						>
 							<XIcon size={14} />
 						</button>
+					) : (
+						<kbd className="hidden rounded border border-kumo-line bg-kumo-base px-1.5 text-[11px] font-medium text-kumo-subtle sm:inline">
+							/
+						</kbd>
 					)}
 				</div>
-				<Tooltip content="Search" side="bottom" asChild>
+
+				{showTips && !searchQuery && (
+					<div className="absolute left-0 right-0 top-full mt-2 animate-slide-up rounded-xl bg-kumo-elevated p-3 shadow-2xl shadow-black/40 ring-1 ring-kumo-line">
+						<div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-kumo-subtle">
+							<QuestionIcon size={14} /> Filtros de busca
+						</div>
+						<div className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
+							{SEARCH_TIPS.map(([op, desc]) => (
+								<button
+									key={op}
+									type="button"
+									onMouseDown={(e) => {
+										e.preventDefault();
+										setSearchQuery(`${op.split(":")[0]}:`);
+										inputRef.current?.focus();
+									}}
+									className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left hover:bg-kumo-tint"
+								>
+									<code className="text-xs text-kumo-brand">{op}</code>
+									<span className="text-xs text-kumo-subtle">{desc}</span>
+								</button>
+							))}
+						</div>
+					</div>
+				)}
+			</div>
+
+			<div className="ml-auto flex items-center gap-1">
+				<Tooltip content="Buscar" side="bottom" asChild>
 					<Button
 						variant="ghost"
 						shape="square"
-						icon={<MagnifyingGlassIcon size={20} />}
+						size="sm"
+						icon={<MagnifyingGlassIcon size={18} />}
 						onClick={performSearch}
-						aria-label="Search"
-					/>
-				</Tooltip>
-			</div>
-
-			{/* Search toggle button - mobile only, hidden when search is expanded */}
-			{!isSearchExpanded && (
-				<Button
-					variant="ghost"
-					shape="square"
-					size="sm"
-					icon={<MagnifyingGlassIcon size={20} />}
-					onClick={() => setIsSearchExpanded(true)}
-					aria-label="Search"
-					className="md:hidden shrink-0"
-				/>
-			)}
-
-			<div className="flex items-center gap-1 ml-auto shrink-0">
-				<Tooltip content={isAgentPanelOpen ? "Hide agent panel" : "Show agent panel"} side="bottom" asChild>
-					<Button
-						variant={isAgentPanelOpen ? "secondary" : "ghost"}
-						shape="square"
-						icon={<RobotIcon size={20} />}
-						onClick={toggleAgentPanel}
-						aria-label="Toggle agent panel"
-						className="hidden lg:inline-flex"
-					/>
-				</Tooltip>
-				<Tooltip content="Settings" side="bottom" asChild>
-					<Button
-						variant={isSettingsActive ? "secondary" : "ghost"}
-						shape="square"
-						icon={<GearSixIcon size={20} />}
-						onClick={() =>
-							navigate(
-								isSettingsActive
-									? `/mailbox/${mailboxId}/emails/inbox`
-									: `/mailbox/${mailboxId}/settings`,
-							)
-						}
-						aria-label="Settings"
+						aria-label="Buscar"
+						className="hidden sm:inline-flex"
 					/>
 				</Tooltip>
 			</div>

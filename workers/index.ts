@@ -6,18 +6,17 @@ import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import PostalMime from "postal-mime";
 import { z } from "zod";
-import { sendEmail } from "./email-sender";
-import { storeAttachments, type StoredAttachment } from "./lib/attachments";
-import {
-	validateSender,
-	SenderValidationError,
-	generateMessageId,
-	buildThreadingHeaders,
-	listMailboxes,
-} from "./lib/email-helpers";
-import { SendEmailRequestSchema } from "./lib/schemas";
-import { handleReplyEmail, handleForwardEmail } from "./routes/reply-forward";
+import type { StoredAttachment } from "./lib/attachments";
+import { listMailboxes, stripHtmlToText } from "./lib/email-helpers";
+import { notifyMailbox, sendGotify } from "./lib/gotify";
+import { getAppSettings, saveAppSettings } from "./lib/settings";
+import { handleSendEmail, handleReplyEmail, handleForwardEmail } from "./routes/send";
 import { Folders } from "../shared/folders";
+import {
+	DEFAULT_NOTIFICATION_SETTINGS,
+	DEFAULT_TRACKING_SETTINGS,
+	normalizeAppSettings,
+} from "../shared/settings";
 import type { Env } from "./types";
 import { requireMailbox, type MailboxContext } from "./lib/mailbox";
 
@@ -28,7 +27,7 @@ type AppContext = Context<MailboxContext>;
 const CreateMailboxBody = z.object({
 	email: z.string().email(),
 	name: z.string().min(1),
-	settings: z.record(z.any()).optional(), // unvalidated — agentSystemPrompt goes straight to AI
+	settings: z.record(z.any()).optional(),
 });
 
 const DraftBody = z.object({
@@ -92,6 +91,42 @@ app.get("/api/v1/config", (c) => {
 	return c.json({ domains, emailAddresses });
 });
 
+// -- Global settings (Gotify, URL pública) --------------------------
+
+app.get("/api/v1/settings", async (c) => {
+	return c.json(await getAppSettings(c.env));
+});
+
+app.put("/api/v1/settings", async (c) => {
+	const body = await c.req.json().catch(() => null);
+	if (!body || typeof body !== "object") return c.json({ error: "Configurações inválidas." }, 400);
+	const normalized = normalizeAppSettings(body);
+	if (normalized.publicUrl && !/^https?:\/\//i.test(normalized.publicUrl)) {
+		return c.json({ error: "A URL pública deve começar com http:// ou https://." }, 400);
+	}
+	if (normalized.gotify.url && !/^https?:\/\//i.test(normalized.gotify.url)) {
+		return c.json({ error: "A URL do Gotify deve começar com http:// ou https://." }, 400);
+	}
+	return c.json(await saveAppSettings(c.env, normalized));
+});
+
+/** Envia uma notificação de teste com as configurações informadas (ou salvas). */
+app.post("/api/v1/settings/gotify/test", async (c) => {
+	const body = await c.req.json().catch(() => ({}));
+	const cfg = body && typeof body === "object" && "gotify" in body
+		? normalizeAppSettings(body).gotify
+		: (await getAppSettings(c.env)).gotify;
+	try {
+		await sendGotify(cfg, {
+			title: "Notificação de teste",
+			message: "Tudo certo! O **Agentic Inbox** consegue enviar notificações para o seu celular. 📬",
+		});
+		return c.json({ ok: true });
+	} catch (e) {
+		return c.json({ error: (e as Error).message }, 400);
+	}
+});
+
 // -- Mailboxes ------------------------------------------------------
 
 app.get("/api/v1/mailboxes", async (c) => {
@@ -104,11 +139,18 @@ app.post("/api/v1/mailboxes", async (c) => {
 	const email = rawEmail.toLowerCase();
 	const allowedAddresses = (c.env.EMAIL_ADDRESSES ?? []) as string[];
 	if (allowedAddresses.length > 0 && !allowedAddresses.map((a) => a.toLowerCase()).includes(email)) {
-		return c.json({ error: "Mailbox creation is restricted to configured EMAIL_ADDRESSES" }, 403);
+		return c.json({ error: "A criação de caixas está restrita aos endereços configurados em EMAIL_ADDRESSES." }, 403);
 	}
 	const key = `mailboxes/${email}.json`;
-	if (await c.env.BUCKET.head(key)) return c.json({ error: "Mailbox already exists" }, 409);
-	const defaultSettings = { fromName: name, forwarding: { enabled: false, email: "" }, signature: { enabled: false, text: "" }, autoReply: { enabled: false, subject: "", message: "" } };
+	if (await c.env.BUCKET.head(key)) return c.json({ error: "Essa caixa de e-mail já existe." }, 409);
+	const defaultSettings = {
+		fromName: name,
+		forwarding: { enabled: false, email: "" },
+		signature: { enabled: false, text: "" },
+		autoReply: { enabled: false, subject: "", message: "" },
+		notifications: { ...DEFAULT_NOTIFICATION_SETTINGS },
+		tracking: { ...DEFAULT_TRACKING_SETTINGS },
+	};
 	const finalSettings = { ...defaultSettings, ...settings };
 	await c.env.BUCKET.put(key, JSON.stringify(finalSettings));
 	const stub = c.env.MAILBOX.get(c.env.MAILBOX.idFromName(email));
@@ -119,7 +161,7 @@ app.post("/api/v1/mailboxes", async (c) => {
 app.get("/api/v1/mailboxes/:mailboxId", async (c) => {
 	const mailboxId = c.req.param("mailboxId")!;
 	const obj = await c.env.BUCKET.get(`mailboxes/${mailboxId}.json`);
-	if (!obj) return c.json({ error: "Not found" }, 404);
+	if (!obj) return c.json({ error: "Caixa não encontrada." }, 404);
 	return c.json({ id: mailboxId, name: mailboxId, email: mailboxId, settings: await obj.json() });
 });
 
@@ -127,7 +169,7 @@ app.put("/api/v1/mailboxes/:mailboxId", async (c) => {
 	const mailboxId = c.req.param("mailboxId")!;
 	const { settings } = (await c.req.json()) as { settings: Record<string, unknown> };
 	const key = `mailboxes/${mailboxId}.json`;
-	if (!(await c.env.BUCKET.head(key))) return c.json({ error: "Not found" }, 404);
+	if (!(await c.env.BUCKET.head(key))) return c.json({ error: "Caixa não encontrada." }, 404);
 	await c.env.BUCKET.put(key, JSON.stringify(settings));
 	return c.json({ id: mailboxId, name: mailboxId, email: mailboxId, settings });
 });
@@ -135,7 +177,7 @@ app.put("/api/v1/mailboxes/:mailboxId", async (c) => {
 app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
 	const mailboxId = c.req.param("mailboxId")!;
 	const key = `mailboxes/${mailboxId}.json`;
-	if (!(await c.env.BUCKET.head(key))) return c.json({ error: "Not found" }, 404);
+	if (!(await c.env.BUCKET.head(key))) return c.json({ error: "Caixa não encontrada." }, 404);
 	await c.env.BUCKET.delete(key); // TODO: also delete DO data and R2 attachment blobs
 	return c.body(null, 204);
 });
@@ -165,51 +207,7 @@ app.get("/api/v1/mailboxes/:mailboxId/emails", async (c: AppContext) => {
 	return c.json(emails);
 });
 
-app.post("/api/v1/mailboxes/:mailboxId/emails", async (c: AppContext) => {
-	const mailboxId = c.req.param("mailboxId")!;
-	const body = SendEmailRequestSchema.parse(await c.req.json());
-	const { to, cc, bcc, from, subject, html, text, attachments, in_reply_to, references, thread_id } = body;
-
-	let toStr: string, fromEmail: string, fromDomain: string;
-	try {
-		({ toStr, fromEmail, fromDomain } = validateSender(to, from, mailboxId));
-	} catch (e) {
-		if (e instanceof SenderValidationError) return c.json({ error: e.message }, 400);
-		throw e;
-	}
-
-	const { messageId, outgoingMessageId } = generateMessageId(fromDomain);
-	const stub = c.var.mailboxStub;
-	const rateLimitError = await (stub as any).checkSendRateLimit();
-	if (rateLimitError) return c.json({ error: rateLimitError }, 429);
-	const attachmentData = await storeAttachments(c.env.BUCKET, messageId, attachments);
-
-	await stub.createEmail(Folders.SENT, {
-		id: messageId, subject, sender: fromEmail, recipient: toStr,
-		cc: cc ? (Array.isArray(cc) ? cc.join(", ") : cc).toLowerCase() : null,
-		bcc: bcc ? (Array.isArray(bcc) ? bcc.join(", ") : bcc).toLowerCase() : null,
-		date: new Date().toISOString(), body: html || text || "",
-		in_reply_to: in_reply_to || null, email_references: references ? JSON.stringify(references) : null,
-		thread_id: thread_id || in_reply_to || messageId, message_id: outgoingMessageId,
-		raw_headers: JSON.stringify([
-			{ key: "from", value: typeof from === "string" ? from : `${from.name} <${from.email}>` },
-			{ key: "to", value: Array.isArray(to) ? to.join(", ") : to },
-			...(cc ? [{ key: "cc", value: Array.isArray(cc) ? cc.join(", ") : cc }] : []),
-			...(bcc ? [{ key: "bcc", value: Array.isArray(bcc) ? bcc.join(", ") : bcc }] : []),
-			{ key: "subject", value: subject }, { key: "date", value: new Date().toISOString() },
-			{ key: "message-id", value: `<${outgoingMessageId}>` },
-		]),
-	}, attachmentData);
-
-	c.executionCtx.waitUntil(
-		sendEmail(c.env.EMAIL, {
-			to, cc, bcc, from, subject, html, text,
-			attachments: attachments?.map((att) => ({ content: att.content, filename: att.filename, type: att.type, disposition: att.disposition || "attachment", contentId: att.contentId })),
-			...(in_reply_to ? { headers: buildThreadingHeaders(in_reply_to, references || []) } : {}),
-		}).catch((e) => console.error("Deferred email delivery failed:", (e as Error).message)),
-	);
-	return c.json({ id: messageId, status: "sent" }, 202);
-});
+app.post("/api/v1/mailboxes/:mailboxId/emails", handleSendEmail);
 
 app.post("/api/v1/mailboxes/:mailboxId/drafts", async (c: AppContext) => {
 	const mailboxId = c.req.param("mailboxId")!;
@@ -229,7 +227,7 @@ app.post("/api/v1/mailboxes/:mailboxId/drafts", async (c: AppContext) => {
 
 app.get("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 	const email = await c.var.mailboxStub.getEmail(c.req.param("id")!);
-	if (!email) return c.json({ error: "Email not found" }, 404);
+	if (!email) return c.json({ error: "E-mail não encontrado." }, 404);
 	return new Response(JSON.stringify(email), {
 		headers: { "Content-Type": "application/json" },
 	});
@@ -238,13 +236,13 @@ app.get("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 app.put("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 	const { read, starred } = (await c.req.json()) as { read?: boolean; starred?: boolean };
 	const email = await c.var.mailboxStub.updateEmail(c.req.param("id")!, { read, starred });
-	return email ? c.json(email) : c.json({ error: "Email not found" }, 404);
+	return email ? c.json(email) : c.json({ error: "E-mail não encontrado." }, 404);
 });
 
 app.delete("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 	const id = c.req.param("id")!;
 	const attachments = await c.var.mailboxStub.deleteEmail(id);
-	if (attachments === null) return c.json({ error: "Not found" }, 404);
+	if (attachments === null) return c.json({ error: "E-mail não encontrado." }, 404);
 	if (attachments.length > 0) await c.env.BUCKET.delete(attachments.map((att: any) => `attachments/${id}/${att.id}/${att.filename}`));
 	return c.body(null, 204);
 });
@@ -252,7 +250,12 @@ app.delete("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 app.post("/api/v1/mailboxes/:mailboxId/emails/:id/move", async (c: AppContext) => {
 	const { folderId } = (await c.req.json()) as { folderId: string };
 	const success = await c.var.mailboxStub.moveEmail(c.req.param("id")!, folderId);
-	return success ? c.json({ status: "moved" }) : c.json({ error: "Folder not found" }, 400);
+	return success ? c.json({ status: "moved" }) : c.json({ error: "Pasta não encontrada." }, 400);
+});
+
+app.get("/api/v1/mailboxes/:mailboxId/emails/:id/tracking", async (c: AppContext) => {
+	const tracking = await c.var.mailboxStub.getTracking(c.req.param("id")!);
+	return tracking ? c.json(tracking) : c.json({ error: "Sem dados de rastreamento para este e-mail." }, 404);
 });
 
 // -- Threads --------------------------------------------------------
@@ -278,20 +281,20 @@ app.get("/api/v1/mailboxes/:mailboxId/folders", async (c: AppContext) => c.json(
 app.post("/api/v1/mailboxes/:mailboxId/folders", async (c: AppContext) => {
 	const { name } = (await c.req.json()) as { name: string };
 	const slug = slugify(name);
-	if (!slug) return c.json({ error: "Folder name must contain alphanumeric characters" }, 400);
+	if (!slug) return c.json({ error: "O nome da pasta precisa ter letras ou números." }, 400);
 	const f = await c.var.mailboxStub.createFolder(slug, name);
-	return f ? c.json(f, 201) : c.json({ error: "Folder with this name already exists" }, 409);
+	return f ? c.json(f, 201) : c.json({ error: "Já existe uma pasta com esse nome." }, 409);
 });
 
 app.put("/api/v1/mailboxes/:mailboxId/folders/:id", async (c: AppContext) => {
 	const { name } = (await c.req.json()) as { name: string };
 	const f = await c.var.mailboxStub.updateFolder(c.req.param("id")!, name);
-	return f ? c.json(f) : c.json({ error: "Folder not found" }, 404);
+	return f ? c.json(f) : c.json({ error: "Pasta não encontrada." }, 404);
 });
 
 app.delete("/api/v1/mailboxes/:mailboxId/folders/:id", async (c: AppContext) => {
 	const ok = await c.var.mailboxStub.deleteFolder(c.req.param("id")!);
-	return ok ? c.body(null, 204) : c.json({ error: "Folder not found or cannot be deleted" }, 400);
+	return ok ? c.body(null, 204) : c.json({ error: "Pasta não encontrada ou não pode ser excluída." }, 400);
 });
 
 // -- Search ---------------------------------------------------------
@@ -315,9 +318,9 @@ app.get("/api/v1/mailboxes/:mailboxId/emails/:emailId/attachments/:attachmentId"
 	const emailId = c.req.param("emailId")!;
 	const attachmentId = c.req.param("attachmentId")!;
 	const attachment = await c.var.mailboxStub.getAttachment(attachmentId);
-	if (!attachment) return c.json({ error: "Attachment not found" }, 404);
+	if (!attachment) return c.json({ error: "Anexo não encontrado." }, 404);
 	const obj = await c.env.BUCKET.get(`attachments/${emailId}/${attachmentId}/${attachment.filename}`);
-	if (!obj) return c.json({ error: "Attachment file not found" }, 404);
+	if (!obj) return c.json({ error: "Arquivo do anexo não encontrado." }, 404);
 	const headers = new Headers();
 	headers.set("Content-Type", attachment.mimetype);
 	const sanitized = attachment.filename.replace(/[\x00-\x1f"\\]/g, "_");
@@ -402,11 +405,16 @@ async function receiveEmail(event: { raw: ReadableStream; rawSize: number }, env
 		thread_id: threadId, message_id: originalMessageId, raw_headers: JSON.stringify(parsedEmail.headers),
 	}, attachmentData);
 
-	const agentStub = env.EMAIL_AGENT.get(env.EMAIL_AGENT.idFromName(mailboxId));
-	ctx.waitUntil(agentStub.fetch(new Request("https://agents/onNewEmail", {
-		method: "POST", headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ mailboxId, emailId: messageId, sender: (parsedEmail.from?.address || "").toLowerCase(), subject: parsedEmail.subject || "", threadId }),
-	})).catch((e) => console.error("Auto-draft trigger failed:", (e as Error).message)));
+	const sender = (parsedEmail.from?.address || "").toLowerCase();
+	const senderLabel = parsedEmail.from?.name ? `${parsedEmail.from.name} <${sender}>` : sender;
+	const snippet = stripHtmlToText(parsedEmail.text || parsedEmail.html || "").slice(0, 280);
+	ctx.waitUntil(notifyMailbox(env, mailboxId, {
+		type: "newEmail",
+		emailId: messageId,
+		sender: senderLabel,
+		subject: parsedEmail.subject || "",
+		snippet,
+	}));
 }
 
 export { app, receiveEmail };
