@@ -4,7 +4,9 @@
 
 import { Button, Loader, Pagination, Tooltip } from "@cloudflare/kumo";
 import { ArrowLeftIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { EASE_OUT, springSnappy } from "~/lib/motion";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { getFolderDisplayName } from "shared/folders";
 import MailboxSplitView from "~/components/MailboxSplitView";
@@ -118,13 +120,15 @@ export default function SearchResultsRoute() {
 						</div>
 					</div>
 				) : (
-					<ul className="m-0 list-none p-0">
-						{results.map((email) => {
+					<ul key={`${urlQuery}-${currentPage}`} className="m-0 list-none p-0">
+						{results.map((email, index) => {
 							const isSelected = selectedEmailId === email.id;
 							const snippet = getSnippetText(email.snippet, 140);
 							return (
-								<li
+								<motion.li
 									key={email.id}
+									initial={{ opacity: 0, y: 8 }}
+									animate={{ opacity: 1, y: 0, transition: { duration: 0.28, ease: EASE_OUT, delay: Math.min(index, 12) * 0.025 } }}
 									role="button"
 									tabIndex={0}
 									onClick={() => handleRowClick(email)}
@@ -138,7 +142,9 @@ export default function SearchResultsRoute() {
 										isSelected ? "bg-kumo-brand/10" : "hover:bg-kumo-tint"
 									}`}
 								>
-									{isSelected && <span className="absolute inset-y-0 left-0 w-[3px] bg-kumo-brand" />}
+									{isSelected && (
+										<motion.span layoutId="search-row-selected" transition={springSnappy} className="absolute inset-y-0 left-0 w-[3px] bg-kumo-brand" />
+									)}
 									<div className="relative mt-0.5">
 										<Avatar name={email.sender} size="md" />
 										{!email.read && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-kumo-brand ring-2 ring-kumo-base" />}
@@ -160,7 +166,7 @@ export default function SearchResultsRoute() {
 										</div>
 										{snippet && <div className="mt-0.5 truncate text-[12.5px] text-kumo-subtle">{highlightTerms(snippet, urlQuery)}</div>}
 									</div>
-								</li>
+								</motion.li>
 							);
 						})}
 					</ul>

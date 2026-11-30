@@ -9,7 +9,9 @@ import {
 	RobotIcon,
 	WarningCircleIcon,
 } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { collapseVariants, EASE_OUT } from "~/lib/motion";
 import { formatFullDate, formatRelative } from "shared/dates";
 import { useEmailTracking } from "~/queries/emails";
 import type { DeliveryStatus, TrackingOpenEvent } from "~/types";
@@ -80,7 +82,11 @@ export function TrackingBadge({
 
 	return (
 		<Tooltip content={tooltip} asChild>
-			<span className={`inline-flex shrink-0 items-center gap-1 text-[11px] font-medium ${className}`}>
+			{/* A chave muda com o status/contagem: o selo "pula" a cada nova abertura */}
+			<span
+				key={`${status}-${trackOpens}-${openCount}`}
+				className={`inline-flex shrink-0 animate-bump items-center gap-1 text-[11px] font-medium transition-colors ${className}`}
+			>
 				{icon}
 				{label}
 			</span>
@@ -108,14 +114,33 @@ function TimelineItem({
 		danger: "bg-kumo-danger/15 text-kumo-danger ring-kumo-danger/30",
 	}[tone];
 	return (
-		<div className="relative flex gap-3 pb-4 last:pb-0">
-			{!last && <div className="absolute left-[13px] top-7 bottom-0 w-px bg-kumo-line" />}
-			<div className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full ring-1 ${toneClass}`}>{icon}</div>
+		<motion.div
+			initial={{ opacity: 0, x: -6 }}
+			animate={{ opacity: 1, x: 0 }}
+			transition={{ duration: 0.25, ease: EASE_OUT }}
+			className="relative flex gap-3 pb-4 last:pb-0"
+		>
+			{!last && (
+				<motion.div
+					initial={{ scaleY: 0 }}
+					animate={{ scaleY: 1 }}
+					transition={{ duration: 0.4, ease: EASE_OUT, delay: 0.1 }}
+					className="absolute left-[13px] top-7 bottom-0 w-px origin-top bg-kumo-line"
+				/>
+			)}
+			<motion.div
+				initial={{ scale: 0.6 }}
+				animate={{ scale: 1 }}
+				transition={{ type: "spring", stiffness: 500, damping: 22 }}
+				className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full ring-1 ${toneClass}`}
+			>
+				{icon}
+			</motion.div>
 			<div className="min-w-0 pt-0.5">
 				<div className="text-[13px] font-medium text-kumo-default">{title}</div>
 				{detail && <div className="mt-0.5 text-xs text-kumo-subtle">{detail}</div>}
 			</div>
-		</div>
+		</motion.div>
 	);
 }
 
@@ -144,7 +169,7 @@ export function TrackingPanel({ mailboxId, emailId }: { mailboxId?: string; emai
 	const [showEvents, setShowEvents] = useState(false);
 
 	if (isLoading) {
-		return <div className="h-14 animate-pulse rounded-xl bg-kumo-recessed" />;
+		return <div className="h-14 shimmer rounded-xl" />;
 	}
 	if (isError || !tracking) return null;
 
@@ -221,15 +246,19 @@ export function TrackingPanel({ mailboxId, emailId }: { mailboxId?: string; emai
 							{tracking.events.length} registro{tracking.events.length > 1 ? "s" : ""} de acesso
 							{suspiciousCount > 0 && ` · ${suspiciousCount} ignorado${suspiciousCount > 1 ? "s" : ""}`}
 						</span>
-						<CaretDownIcon size={12} className={`transition-transform ${showEvents ? "rotate-180" : ""}`} />
+						<CaretDownIcon size={12} className={`transition-transform duration-200 ${showEvents ? "rotate-180" : ""}`} />
 					</button>
-					{showEvents && (
-						<div className="max-h-56 divide-y divide-kumo-line overflow-y-auto border-t border-kumo-line">
-							{tracking.events.map((ev) => (
-								<EventRow key={ev.id} event={ev} />
-							))}
-						</div>
-					)}
+					<AnimatePresence initial={false}>
+						{showEvents && (
+							<motion.div variants={collapseVariants} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
+								<div className="max-h-56 divide-y divide-kumo-line overflow-y-auto border-t border-kumo-line">
+									{tracking.events.map((ev) => (
+										<EventRow key={ev.id} event={ev} />
+									))}
+								</div>
+							</motion.div>
+						)}
+					</AnimatePresence>
 				</div>
 			)}
 

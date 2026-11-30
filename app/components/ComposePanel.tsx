@@ -16,10 +16,13 @@ import {
 	WarningCircleIcon,
 	XIcon,
 } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { useParams } from "react-router";
 import EmailEditor from "~/components/editor/EmailEditor";
 import { MAX_ATTACHMENTS_BYTES, useComposeForm } from "~/hooks/useComposeForm";
+import { SwapIcon } from "~/components/ui/Micro";
+import { collapseVariants, EASE_OUT, springSnappy } from "~/lib/motion";
 import { formatBytes } from "~/lib/utils";
 
 function FieldRow({
@@ -32,8 +35,10 @@ function FieldRow({
 	children: React.ReactNode;
 }) {
 	return (
-		<div className="flex min-h-11 items-center gap-3 border-b border-kumo-line px-4 md:px-6">
-			<label htmlFor={htmlFor} className="w-14 shrink-0 text-[13px] text-kumo-subtle">
+		<div className="group/field relative flex min-h-11 items-center gap-3 border-b border-kumo-line px-4 md:px-6">
+			{/* Linha de destaque do campo em foco */}
+			<span className="pointer-events-none absolute inset-x-0 -bottom-px h-px origin-left scale-x-0 bg-kumo-brand transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-focus-within/field:scale-x-100" />
+			<label htmlFor={htmlFor} className="w-14 shrink-0 text-[13px] text-kumo-subtle transition-colors group-focus-within/field:text-kumo-brand">
 				{label}
 			</label>
 			<div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
@@ -48,6 +53,7 @@ export default function ComposePanel() {
 	const { mailboxId, folder } = useParams<{ mailboxId: string; folder: string }>();
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [isDragging, setIsDragging] = useState(false);
+	const [sent, setSent] = useState(false);
 	const dragDepth = useRef(0);
 
 	const {
@@ -57,10 +63,16 @@ export default function ComposePanel() {
 		handleSaveDraft, handleSend, closeCompose, closePanel,
 	} = useComposeForm(mailboxId, folder);
 
+	// Após o envio, mostra a animação de "enviado" antes de fechar o painel.
+	const finishSend = () => {
+		setSent(true);
+		setTimeout(closePanel, 1100);
+	};
+
 	const onKeyDown = (e: React.KeyboardEvent) => {
 		if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
 			e.preventDefault();
-			handleSend(null, closePanel);
+			handleSend(null, finishSend);
 		}
 	};
 
@@ -105,7 +117,7 @@ export default function ComposePanel() {
 			</div>
 
 			<form
-				onSubmit={(e) => handleSend(e, closePanel)}
+				onSubmit={(e) => handleSend(e, finishSend)}
 				className="flex min-h-0 flex-1 flex-col"
 				noValidate
 			>
@@ -130,8 +142,9 @@ export default function ComposePanel() {
 							</button>
 						)}
 					</FieldRow>
+					<AnimatePresence initial={false}>
 					{showCcBcc && (
-						<>
+						<motion.div key="ccbcc" variants={collapseVariants} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
 							<FieldRow label="Cc" htmlFor="compose-cc">
 								<input
 									id="compose-cc"
@@ -150,8 +163,9 @@ export default function ComposePanel() {
 									onChange={(e) => setBcc(e.target.value)}
 								/>
 							</FieldRow>
-						</>
+						</motion.div>
 					)}
+					</AnimatePresence>
 					<FieldRow label="Assunto" htmlFor="compose-subject">
 						<input
 							id="compose-subject"
@@ -163,20 +177,30 @@ export default function ComposePanel() {
 					</FieldRow>
 
 					<div className="space-y-3 p-4 md:px-6">
-						{error && (
-							<div className="flex items-start gap-2.5 rounded-lg bg-kumo-danger/10 px-3 py-2.5 text-sm text-kumo-danger ring-1 ring-kumo-danger/25">
-								<WarningCircleIcon size={18} className="mt-px shrink-0" />
-								<span className="flex-1">{error}</span>
-								<button type="button" onClick={() => setError(null)} aria-label="Dispensar" className="opacity-70 hover:opacity-100">
-									<XIcon size={14} />
-								</button>
-							</div>
-						)}
+						<AnimatePresence initial={false}>
+							{error && (
+								<motion.div key="error" variants={collapseVariants} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
+									{/* A chave com a mensagem faz o alerta "tremer" a cada novo erro */}
+									<div
+										key={error}
+										role="alert"
+										className="flex animate-shake items-start gap-2.5 rounded-lg bg-kumo-danger/10 px-3 py-2.5 text-sm text-kumo-danger ring-1 ring-kumo-danger/25"
+									>
+										<WarningCircleIcon size={18} className="mt-px shrink-0" />
+										<span className="flex-1">{error}</span>
+										<button type="button" onClick={() => setError(null)} aria-label="Dispensar" className="opacity-70 hover:opacity-100">
+											<XIcon size={14} />
+										</button>
+									</div>
+								</motion.div>
+							)}
+						</AnimatePresence>
 
 						<EmailEditor value={body} onChange={setBody} format={format} onFormatChange={setFormat} />
 
+						<AnimatePresence initial={false}>
 						{attachments.length > 0 && (
-							<div className="space-y-2">
+							<motion.div key="attachments" variants={collapseVariants} initial="initial" animate="animate" exit="exit" className="space-y-2 overflow-hidden">
 								<div className="flex items-center justify-between text-xs text-kumo-subtle">
 									<span>
 										{attachments.length} anexo{attachments.length > 1 ? "s" : ""} · {formatBytes(totalAttachmentBytes)} de{" "}
@@ -184,10 +208,16 @@ export default function ComposePanel() {
 									</span>
 								</div>
 								<div className="flex flex-wrap gap-2">
+									<AnimatePresence initial={false} mode="popLayout">
 									{attachments.map((a) => (
-										<div
+										<motion.div
 											key={a.id}
-											className="group flex max-w-[260px] items-center gap-2 rounded-lg bg-kumo-recessed py-1.5 pl-2.5 pr-1.5 ring-1 ring-kumo-line"
+											layout
+											initial={{ opacity: 0, scale: 0.8, y: 6 }}
+											animate={{ opacity: 1, scale: 1, y: 0 }}
+											exit={{ opacity: 0, scale: 0.8 }}
+											transition={springSnappy}
+											className="group flex max-w-[260px] items-center gap-2 rounded-lg bg-kumo-recessed py-1.5 pl-2.5 pr-1.5 ring-1 ring-kumo-line transition-colors hover:ring-kumo-interact"
 										>
 											{a.type.startsWith("image/") ? (
 												<ImageIcon size={16} className="shrink-0 text-kumo-brand" />
@@ -204,11 +234,13 @@ export default function ComposePanel() {
 											>
 												<XIcon size={13} />
 											</button>
-										</div>
+										</motion.div>
 									))}
+									</AnimatePresence>
 								</div>
-							</div>
+							</motion.div>
 						)}
+						</AnimatePresence>
 					</div>
 				</div>
 
@@ -219,8 +251,14 @@ export default function ComposePanel() {
 						variant="primary"
 						loading={isSending}
 						disabled={isSavingDraft || isSending}
-						icon={<PaperPlaneTiltIcon size={15} weight="fill" />}
-						className="px-4"
+						icon={
+							<PaperPlaneTiltIcon
+								size={15}
+								weight="fill"
+								className="transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover/send:-translate-y-0.5 group-hover/send:translate-x-0.5"
+							/>
+						}
+						className="group/send px-4"
 					>
 						{isSending ? "Enviando…" : "Enviar"}
 					</Button>
@@ -243,7 +281,8 @@ export default function ComposePanel() {
 							type="button"
 							variant="ghost"
 							shape="square"
-							icon={<PaperclipIcon size={18} />}
+							icon={<PaperclipIcon size={18} className="transition-transform duration-300 group-hover/clip:-rotate-[20deg]" />}
+							className="group/clip"
 							onClick={() => fileInputRef.current?.click()}
 							aria-label="Anexar arquivos"
 						/>
@@ -262,13 +301,15 @@ export default function ComposePanel() {
 							type="button"
 							onClick={() => setTrackOpens(!trackOpens)}
 							aria-pressed={trackOpens}
-							className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors ${
+							className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-all duration-200 ${
 								trackOpens
 									? "bg-kumo-brand/15 text-kumo-brand ring-1 ring-kumo-brand/30"
 									: "text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
 							}`}
 						>
-							{trackOpens ? <EyeIcon size={16} weight="bold" /> : <EyeSlashIcon size={16} />}
+							<SwapIcon id={trackOpens ? "on" : "off"}>
+								{trackOpens ? <EyeIcon size={16} weight="bold" /> : <EyeSlashIcon size={16} />}
+							</SwapIcon>
 							<span className="hidden sm:inline">{trackOpens ? "Rastreando abertura" : "Rastrear abertura"}</span>
 						</button>
 					</Tooltip>
@@ -301,12 +342,80 @@ export default function ComposePanel() {
 				</div>
 			</form>
 
-			{isDragging && (
-				<div className="pointer-events-none absolute inset-2 z-20 flex animate-fade-in flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-kumo-brand bg-kumo-base/90 text-kumo-brand">
-					<UploadSimpleIcon size={32} />
-					<span className="text-sm font-medium">Solte os arquivos para anexar</span>
-				</div>
-			)}
+			<AnimatePresence>
+				{isDragging && (
+					<motion.div
+						key="drop"
+						initial={{ opacity: 0, scale: 0.98 }}
+						animate={{ opacity: 1, scale: 1 }}
+						exit={{ opacity: 0, scale: 0.98 }}
+						transition={{ duration: 0.15, ease: EASE_OUT }}
+						className="pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-kumo-brand bg-kumo-base/90 text-kumo-brand backdrop-blur-sm"
+					>
+						<span className="animate-float">
+							<UploadSimpleIcon size={34} />
+						</span>
+						<span className="text-sm font-medium">Solte os arquivos para anexar</span>
+					</motion.div>
+				)}
+			</AnimatePresence>
+
+			{/* Animação de "enviado": o avião decola e aparece a confirmação */}
+			<AnimatePresence>
+				{sent && (
+					<motion.div
+						key="sent"
+						initial={{ opacity: 0 }}
+						animate={{ opacity: 1 }}
+						transition={{ duration: 0.2 }}
+						className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-kumo-base/95 backdrop-blur-sm"
+					>
+						<div className="relative h-20 w-20">
+							<motion.span
+								className="absolute inset-0 flex items-center justify-center text-kumo-brand"
+								initial={{ x: -40, y: 30, rotate: 0, opacity: 0, scale: 0.8 }}
+								animate={{
+									x: [-40, 0, 140],
+									y: [30, 0, -120],
+									rotate: [0, -8, -20],
+									opacity: [0, 1, 0],
+									scale: [0.8, 1.1, 0.7],
+								}}
+								transition={{ duration: 0.9, times: [0, 0.35, 1], ease: EASE_OUT }}
+							>
+								<PaperPlaneTiltIcon size={44} weight="fill" />
+							</motion.span>
+							<motion.span
+								className="absolute inset-0 flex items-center justify-center rounded-full bg-kumo-success/15 text-kumo-success ring-1 ring-kumo-success/30"
+								initial={{ scale: 0, opacity: 0 }}
+								animate={{ scale: 1, opacity: 1 }}
+								transition={{ delay: 0.45, type: "spring", stiffness: 420, damping: 18 }}
+							>
+								<svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden>
+									<motion.path
+										d="M5 12.5l4.5 4.5L19 7.5"
+										stroke="currentColor"
+										strokeWidth="2.4"
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										initial={{ pathLength: 0 }}
+										animate={{ pathLength: 1 }}
+										transition={{ delay: 0.6, duration: 0.35, ease: EASE_OUT }}
+									/>
+								</svg>
+							</motion.span>
+						</div>
+						<motion.span
+							initial={{ opacity: 0, y: 6 }}
+							animate={{ opacity: 1, y: 0 }}
+							transition={{ delay: 0.6, duration: 0.25 }}
+							className="text-sm font-semibold text-kumo-default"
+						>
+							E-mail enviado
+						</motion.span>
+					</motion.div>
+				)}
+			</AnimatePresence>
 		</div>
 	);
 }

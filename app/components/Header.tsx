@@ -4,7 +4,9 @@
 
 import { Button, Tooltip } from "@cloudflare/kumo";
 import { ListIcon, MagnifyingGlassIcon, QuestionIcon, XIcon } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { EASE_OUT } from "~/lib/motion";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useUIStore } from "~/hooks/useUIStore";
 
@@ -83,10 +85,10 @@ export default function Header() {
 				className="shrink-0 md:hidden"
 			/>
 
-			<div className="relative max-w-xl flex-1">
+			<div className="group/search relative max-w-xl flex-1">
 				<MagnifyingGlassIcon
 					size={16}
-					className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-kumo-subtle"
+					className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-kumo-subtle transition-colors duration-200 group-focus-within/search:text-kumo-brand"
 				/>
 				<input
 					ref={inputRef}
@@ -117,8 +119,14 @@ export default function Header() {
 					)}
 				</div>
 
+				<AnimatePresence>
 				{showTips && !searchQuery && (
-					<div className="absolute left-0 right-0 top-full mt-2 animate-slide-up rounded-xl bg-kumo-elevated p-3 shadow-2xl shadow-black/40 ring-1 ring-kumo-line">
+					<motion.div
+						initial={{ opacity: 0, y: -6, scale: 0.98 }}
+						animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.18, ease: EASE_OUT } }}
+						exit={{ opacity: 0, y: -4, transition: { duration: 0.1 } }}
+						className="absolute left-0 right-0 top-full mt-2 origin-top rounded-xl bg-kumo-elevated p-3 shadow-2xl shadow-black/40 ring-1 ring-kumo-line"
+					>
 						<div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-kumo-subtle">
 							<QuestionIcon size={14} /> Filtros de busca
 						</div>
@@ -139,8 +147,9 @@ export default function Header() {
 								</button>
 							))}
 						</div>
-					</div>
+					</motion.div>
 				)}
+				</AnimatePresence>
 			</div>
 
 			<div className="ml-auto flex items-center gap-1">

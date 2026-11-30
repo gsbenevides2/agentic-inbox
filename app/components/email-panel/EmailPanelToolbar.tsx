@@ -16,7 +16,6 @@ import {
 	MoonIcon,
 	PaperPlaneTiltIcon,
 	PencilSimpleIcon,
-	StarIcon,
 	SunIcon,
 	TrashIcon,
 	XIcon,
@@ -24,6 +23,7 @@ import {
 import { Folders, getFolderDisplayName } from "shared/folders";
 import { ToolbarPopover } from "~/components/editor/ToolbarPopover";
 import { useEmailTheme } from "~/hooks/useEmailTheme";
+import { StarButton, SwapIcon } from "~/components/ui/Micro";
 import type { Email, Folder } from "~/types";
 
 interface EmailPanelToolbarProps {
@@ -109,14 +109,18 @@ export default function EmailPanelToolbar({
 			{!isDraftFolder && email.folder_id !== Folders.ARCHIVE && (
 				<IconAction label="Arquivar" icon={<ArchiveIcon size={18} />} onClick={() => onMove(Folders.ARCHIVE)} />
 			)}
-			<IconAction
-				label={email.starred ? "Remover estrela" : "Marcar com estrela"}
-				icon={<StarIcon size={18} weight={email.starred ? "fill" : "regular"} className={email.starred ? "text-kumo-warning" : ""} />}
-				onClick={onToggleStar}
-			/>
+			<Tooltip content={email.starred ? "Remover estrela" : "Marcar com estrela"} side="bottom" asChild>
+				<span className="inline-flex h-[26px] w-[26px] items-center justify-center">
+					<StarButton starred={email.starred} onToggle={onToggleStar} size={18} className={email.starred ? "" : "!text-kumo-default hover:!text-kumo-warning"} />
+				</span>
+			</Tooltip>
 			<IconAction
 				label={email.read ? "Marcar como não lido" : "Marcar como lido"}
-				icon={email.read ? <EnvelopeSimpleIcon size={18} /> : <EnvelopeOpenIcon size={18} />}
+				icon={
+					<SwapIcon id={email.read ? "read" : "unread"}>
+						{email.read ? <EnvelopeSimpleIcon size={18} /> : <EnvelopeOpenIcon size={18} />}
+					</SwapIcon>
+				}
 				onClick={onToggleRead}
 			/>
 
@@ -150,7 +154,7 @@ export default function EmailPanelToolbar({
 			<div className="ml-auto flex items-center gap-0.5">
 				<IconAction
 					label={theme === "dark" ? "Ver mensagem original (clara)" : "Adaptar mensagem ao tema escuro"}
-					icon={theme === "dark" ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+					icon={<SwapIcon id={theme}>{theme === "dark" ? <SunIcon size={18} /> : <MoonIcon size={18} />}</SwapIcon>}
 					onClick={toggle}
 				/>
 				<IconAction label="Ver cabeçalhos" icon={<CodeIcon size={18} />} onClick={onViewSource} />

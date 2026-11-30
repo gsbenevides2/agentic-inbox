@@ -16,10 +16,13 @@ import {
 	TrashIcon,
 	TrayIcon,
 } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { NavLink, useNavigate, useParams } from "react-router";
 import { Folders, SYSTEM_FOLDER_IDS, getFolderDisplayName } from "shared/folders";
 import Avatar from "~/components/ui/Avatar";
+import { AnimatedCount } from "~/components/ui/Micro";
+import { springSnappy } from "~/lib/motion";
 import Modal from "~/components/ui/Modal";
 import { useCreateFolder, useFolders } from "~/queries/folders";
 import { useMailbox } from "~/queries/mailboxes";
@@ -49,31 +52,47 @@ function NavItem({ to, icon, label, count, onClick, end }: NavItemProps) {
 			end={end}
 			onClick={onClick}
 			className={({ isActive }) =>
-				`group relative flex h-9 items-center gap-3 rounded-lg px-3 text-[13.5px] no-underline transition-colors ${
-					isActive
-						? "bg-kumo-fill font-medium text-kumo-default"
-						: "text-kumo-strong hover:bg-kumo-tint hover:text-kumo-default"
+				`group relative flex h-9 items-center gap-3 rounded-lg px-3 text-[13.5px] no-underline transition-colors duration-150 ${
+					isActive ? "font-medium text-kumo-default" : "text-kumo-strong hover:bg-kumo-tint hover:text-kumo-default"
 				}`
 			}
 		>
 			{({ isActive }) => (
 				<>
+					{/* Fundo e barrinha do item ativo deslizam entre as pastas */}
 					{isActive && (
-						<span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-kumo-brand" />
+						<motion.span layoutId="sidebar-active-bg" transition={springSnappy} className="absolute inset-0 rounded-lg bg-kumo-fill" />
 					)}
-					<span className={`shrink-0 ${isActive ? "text-kumo-brand" : "text-kumo-subtle group-hover:text-kumo-strong"}`}>
+					{isActive && (
+						<motion.span
+							layoutId="sidebar-active-bar"
+							transition={springSnappy}
+							className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-kumo-brand"
+						/>
+					)}
+					<span
+						className={`relative shrink-0 transition-[color,transform] duration-200 group-hover:scale-110 ${
+							isActive ? "text-kumo-brand" : "text-kumo-subtle group-hover:text-kumo-strong"
+						}`}
+					>
 						{icon}
 					</span>
-					<span className="flex-1 truncate">{label}</span>
-					{count != null && count > 0 && (
-						<span
-							className={`min-w-[22px] rounded-full px-1.5 py-px text-center text-[11px] font-semibold tabular-nums ${
-								isActive ? "bg-kumo-brand text-white" : "bg-kumo-fill text-kumo-strong"
-							}`}
-						>
-							{count > 999 ? "999+" : count}
-						</span>
-					)}
+					<span className="relative flex-1 truncate">{label}</span>
+					<AnimatePresence initial={false}>
+						{count != null && count > 0 && (
+							<motion.span
+								initial={{ opacity: 0, scale: 0.5 }}
+								animate={{ opacity: 1, scale: 1 }}
+								exit={{ opacity: 0, scale: 0.5 }}
+								transition={springSnappy}
+								className={`relative min-w-[22px] rounded-full px-1.5 py-px text-center text-[11px] font-semibold tabular-nums transition-colors ${
+									isActive ? "bg-kumo-brand text-white" : "bg-kumo-fill text-kumo-strong"
+								}`}
+							>
+								<AnimatedCount value={count > 999 ? "999+" : count} />
+							</motion.span>
+						)}
+					</AnimatePresence>
 				</>
 			)}
 		</NavLink>
@@ -146,9 +165,9 @@ export default function Sidebar() {
 			<div className="px-3 pb-2 pt-3">
 				<Button
 					variant="primary"
-					icon={<PencilSimpleLineIcon size={17} weight="bold" />}
+					icon={<PencilSimpleLineIcon size={17} weight="bold" className="transition-transform duration-300 group-hover/compose:-rotate-12 group-hover/compose:scale-110" />}
 					onClick={() => startCompose()}
-					className="h-10 w-full justify-center rounded-xl text-sm font-semibold shadow-lg shadow-kumo-brand/20"
+					className="group/compose h-10 w-full justify-center rounded-xl text-sm font-semibold shadow-lg shadow-kumo-brand/20 transition-shadow duration-200 hover:shadow-kumo-brand/40"
 				>
 					Escrever
 				</Button>
@@ -192,16 +211,25 @@ export default function Sidebar() {
 							Organize e-mails em pastas
 						</button>
 					) : (
-						customFolders.map((folder) => (
-							<NavItem
-								key={folder.id}
-								to={`${base}/emails/${folder.id}`}
-								icon={<FolderSimpleIcon size={18} />}
-								label={folder.name}
-								count={folder.unreadCount}
-								onClick={closeSidebar}
-							/>
-						))
+						<AnimatePresence initial={false}>
+							{customFolders.map((folder) => (
+								<motion.div
+									key={folder.id}
+									initial={{ opacity: 0, x: -8, height: 0 }}
+									animate={{ opacity: 1, x: 0, height: "auto" }}
+									exit={{ opacity: 0, x: -8, height: 0 }}
+									transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+								>
+									<NavItem
+										to={`${base}/emails/${folder.id}`}
+										icon={<FolderSimpleIcon size={18} />}
+										label={folder.name}
+										count={folder.unreadCount}
+										onClick={closeSidebar}
+									/>
+								</motion.div>
+							))}
+						</AnimatePresence>
 					)}
 				</div>
 			</nav>

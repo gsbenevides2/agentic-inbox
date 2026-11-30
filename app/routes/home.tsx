@@ -14,11 +14,13 @@ import {
 	WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import Avatar from "~/components/ui/Avatar";
 import { Field, inputClass } from "~/components/ui/Field";
 import Modal from "~/components/ui/Modal";
+import { EASE_OUT, staggerContainer, staggerItem } from "~/lib/motion";
 import api from "~/services/api";
 import { useCreateMailbox, useDeleteMailbox, useMailboxes } from "~/queries/mailboxes";
 import { queryKeys } from "~/queries/keys";
@@ -126,11 +128,22 @@ export default function HomeRoute() {
 			<div className="pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[900px] -translate-x-1/2 rounded-full bg-kumo-brand/10 blur-3xl" />
 
 			<div className="relative mx-auto max-w-3xl px-4 py-12 md:px-6 md:py-20">
-				<div className="mb-10 flex flex-col items-start gap-6 sm:flex-row sm:items-end sm:justify-between">
+				<motion.div
+					initial={{ opacity: 0, y: 12 }}
+					animate={{ opacity: 1, y: 0 }}
+					transition={{ duration: 0.45, ease: EASE_OUT }}
+					className="mb-10 flex flex-col items-start gap-6 sm:flex-row sm:items-end sm:justify-between"
+				>
 					<div>
-						<div className="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-kumo-brand to-fuchsia-500 text-white shadow-lg shadow-kumo-brand/30">
+						<motion.div
+							initial={{ scale: 0.6, rotate: -12, opacity: 0 }}
+							animate={{ scale: 1, rotate: 0, opacity: 1 }}
+							transition={{ type: "spring", stiffness: 380, damping: 16, delay: 0.05 }}
+							whileHover={{ rotate: -8, scale: 1.06 }}
+							className="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-kumo-brand to-fuchsia-500 text-white shadow-lg shadow-kumo-brand/30"
+						>
 							<EnvelopeSimpleOpenIcon size={26} weight="duotone" />
-						</div>
+						</motion.div>
 						<h1 className="text-[28px] font-bold tracking-tight text-kumo-default">Suas caixas de e-mail</h1>
 						<p className="mt-1.5 text-sm text-kumo-subtle">Escolha uma caixa para ler, escrever e acompanhar suas mensagens.</p>
 						{domains.length > 0 && (
@@ -152,17 +165,23 @@ export default function HomeRoute() {
 							Nova caixa
 						</Button>
 					)}
-				</div>
+				</motion.div>
 
 				{isLoading ? (
 					<div className="flex justify-center py-20">
 						<Loader size="lg" />
 					</div>
 				) : accounts.length > 0 ? (
-					<div className="grid gap-3 sm:grid-cols-2">
+					<motion.div variants={staggerContainer(0.05, 0.15)} initial="initial" animate="animate" className="grid gap-3 sm:grid-cols-2">
+						<AnimatePresence initial={false}>
 						{accounts.map((account) => (
-							<RouterLink
+							<motion.div
 								key={account.id}
+								layout
+								variants={staggerItem}
+								exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.18 } }}
+							>
+							<RouterLink
 								to={`/mailbox/${account.id}`}
 								className="group relative flex items-center gap-4 rounded-2xl bg-kumo-base p-4 no-underline ring-1 ring-kumo-line transition-all hover:-translate-y-0.5 hover:bg-kumo-elevated hover:ring-kumo-interact hover:shadow-xl hover:shadow-black/30"
 							>
@@ -187,24 +206,33 @@ export default function HomeRoute() {
 								)}
 								<ArrowRightIcon
 									size={16}
-									className="shrink-0 text-kumo-inactive transition-transform group-hover:translate-x-0.5 group-hover:text-kumo-brand"
+									className="shrink-0 text-kumo-inactive transition-transform duration-200 group-hover:translate-x-1 group-hover:text-kumo-brand"
 								/>
 							</RouterLink>
+							</motion.div>
 						))}
+						</AnimatePresence>
 						{!isConfigured && (
-							<button
+							<motion.button
+								layout
+								variants={staggerItem}
 								type="button"
 								onClick={openCreate}
-								className="flex min-h-[76px] cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-kumo-line bg-transparent text-sm font-medium text-kumo-subtle transition-colors hover:border-kumo-brand/60 hover:bg-kumo-brand/5 hover:text-kumo-brand"
+								className="group flex min-h-[76px] cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-kumo-line bg-transparent text-sm font-medium text-kumo-subtle transition-colors hover:border-kumo-brand/60 hover:bg-kumo-brand/5 hover:text-kumo-brand"
 							>
-								<PlusIcon size={16} weight="bold" />
+								<PlusIcon size={16} weight="bold" className="transition-transform duration-300 group-hover:rotate-90" />
 								Adicionar caixa
-							</button>
+							</motion.button>
 						)}
-					</div>
+					</motion.div>
 				) : (
-					<div className="flex flex-col items-center rounded-2xl bg-kumo-base px-6 py-16 text-center ring-1 ring-kumo-line">
-						<div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-kumo-fill text-kumo-subtle">
+					<motion.div
+						initial={{ opacity: 0, y: 12 }}
+						animate={{ opacity: 1, y: 0 }}
+						transition={{ duration: 0.4, ease: EASE_OUT, delay: 0.1 }}
+						className="flex flex-col items-center rounded-2xl bg-kumo-base px-6 py-16 text-center ring-1 ring-kumo-line"
+					>
+						<div className="mb-5 flex h-16 w-16 animate-float items-center justify-center rounded-2xl bg-kumo-fill text-kumo-subtle">
 							<EnvelopeSimpleIcon size={32} weight="duotone" />
 						</div>
 						<h3 className="mb-1.5 text-base font-semibold text-kumo-default">Nenhuma caixa ainda</h3>
@@ -218,7 +246,7 @@ export default function HomeRoute() {
 								Criar primeira caixa
 							</Button>
 						)}
-					</div>
+					</motion.div>
 				)}
 			</div>
 
@@ -249,7 +277,7 @@ export default function HomeRoute() {
 			>
 				<div className="space-y-5">
 					{createError && (
-						<div className="flex items-start gap-2 rounded-lg bg-kumo-danger/10 px-3 py-2.5 text-sm text-kumo-danger ring-1 ring-kumo-danger/25">
+						<div key={createError} className="flex animate-shake items-start gap-2 rounded-lg bg-kumo-danger/10 px-3 py-2.5 text-sm text-kumo-danger ring-1 ring-kumo-danger/25">
 							<WarningCircleIcon size={18} className="mt-px shrink-0" />
 							{createError}
 						</div>

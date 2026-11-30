@@ -11,7 +11,9 @@ import {
 	TextAaIcon,
 	WarningIcon,
 } from "@phosphor-icons/react";
+import { motion } from "motion/react";
 import { lazy, Suspense, useState } from "react";
+import { EASE_OUT } from "~/lib/motion";
 import EmailIframe, { type EmailRenderTheme } from "~/components/EmailIframe";
 import { SegmentedControl } from "~/components/ui/Field";
 import Modal from "~/components/ui/Modal";
@@ -163,6 +165,12 @@ export default function EmailEditor({ value, onChange, format, onFormatChange, p
 				)}
 			</div>
 
+			<motion.div
+				key={format}
+				initial={{ opacity: 0, y: 4 }}
+				animate={{ opacity: 1, y: 0 }}
+				transition={{ duration: 0.2, ease: EASE_OUT }}
+			>
 			{format === "rich" ? (
 				<RichTextEditor value={value} onChange={onChange} placeholder={placeholder} />
 			) : (
@@ -170,7 +178,7 @@ export default function EmailEditor({ value, onChange, format, onFormatChange, p
 					<div className={`grid h-full ${view === "split" ? "grid-cols-1 grid-rows-2 lg:grid-cols-2 lg:grid-rows-1" : "grid-cols-1"}`}>
 						{view !== "preview" && (
 							<div className={`min-h-0 ${view === "split" ? "border-b border-kumo-line lg:border-b-0 lg:border-r" : ""}`}>
-								<Suspense fallback={<div className="h-full animate-pulse bg-kumo-recessed" />}>
+								<Suspense fallback={<div className="h-full shimmer" />}>
 									<HtmlCodeEditor value={value} onChange={onChange} />
 								</Suspense>
 							</div>
@@ -179,6 +187,7 @@ export default function EmailEditor({ value, onChange, format, onFormatChange, p
 					</div>
 				</div>
 			)}
+			</motion.div>
 
 			<Modal
 				open={confirmVisual}
