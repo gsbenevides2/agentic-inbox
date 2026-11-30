@@ -3,29 +3,29 @@
 @import "tailwindcss";
 
 /*
- * Tema escuro do Agentic Inbox.
+ * Tema escuro do CF Email.
  *
  * O app sempre roda com <html data-mode="dark">. Aqui sobrescrevemos os tokens
- * do Kumo com uma paleta própria (cinza levemente azulado + acento violeta).
+ * do Kumo com uma paleta própria (cinza neutro + acento laranja #f48120).
  * O seletor `html:root[...]` tem especificidade maior que o do Kumo, então
  * todos os componentes (Dialog, Button, Input, Toast…) herdam a paleta.
  */
 html:root[data-mode="dark"] {
 	color-scheme: dark;
 
-	--color-kumo-surface: oklch(13.5% 0.008 275);
-	--color-kumo-recessed: oklch(15.5% 0.009 275);
-	--color-kumo-base: oklch(18% 0.01 275);
-	--color-kumo-elevated: oklch(21% 0.012 275);
-	--color-kumo-tint: oklch(23% 0.013 275);
-	--color-kumo-overlay: oklch(8% 0.01 275);
-	--color-kumo-control: oklch(15.5% 0.009 275);
-	--color-kumo-interact: oklch(34% 0.015 275);
-	--color-kumo-fill: oklch(26% 0.014 275);
-	--color-kumo-fill-hover: oklch(30% 0.016 275);
-	--color-kumo-contrast: oklch(97% 0.005 275);
-	--color-kumo-brand: oklch(62% 0.19 280);
-	--color-kumo-brand-hover: oklch(56% 0.2 280);
+	--color-kumo-surface: oklch(16% 0 0);
+	--color-kumo-recessed: oklch(18.5% 0 0);
+	--color-kumo-base: oklch(21% 0 0);
+	--color-kumo-elevated: oklch(24% 0 0);
+	--color-kumo-tint: oklch(26% 0 0);
+	--color-kumo-overlay: oklch(8% 0 0);
+	--color-kumo-control: oklch(18.5% 0 0);
+	--color-kumo-interact: oklch(38% 0 0);
+	--color-kumo-fill: oklch(29% 0 0);
+	--color-kumo-fill-hover: oklch(33% 0 0);
+	--color-kumo-contrast: oklch(97% 0 0);
+	--color-kumo-brand: #f48120;
+	--color-kumo-brand-hover: #de6f0e;
 	--color-kumo-line: oklch(100% 0 0 / 0.08);
 	--color-kumo-ring: oklch(100% 0 0 / 0.14);
 	--color-kumo-tip-shadow: transparent;
@@ -39,13 +39,13 @@ html:root[data-mode="dark"] {
 	--color-kumo-success: oklch(72% 0.16 155);
 	--color-kumo-success-tint: oklch(30% 0.07 155);
 
-	--text-color-kumo-default: oklch(95% 0.006 275);
-	--text-color-kumo-strong: oklch(82% 0.01 275);
-	--text-color-kumo-subtle: oklch(66% 0.016 275);
-	--text-color-kumo-inactive: oklch(50% 0.016 275);
-	--text-color-kumo-inverse: oklch(15% 0.01 275);
-	--text-color-kumo-brand: oklch(74% 0.15 280);
-	--text-color-kumo-link: oklch(76% 0.13 280);
+	--text-color-kumo-default: oklch(95% 0 0);
+	--text-color-kumo-strong: oklch(82% 0 0);
+	--text-color-kumo-subtle: oklch(68% 0 0);
+	--text-color-kumo-inactive: oklch(53% 0 0);
+	--text-color-kumo-inverse: oklch(15% 0 0);
+	--text-color-kumo-brand: #f68e33;
+	--text-color-kumo-link: oklch(80% 0.13 62);
 	--text-color-kumo-success: oklch(76% 0.16 155);
 	--text-color-kumo-danger: oklch(72% 0.17 25);
 	--text-color-kumo-warning: oklch(84% 0.15 85);
@@ -133,7 +133,7 @@ html:root[data-mode="dark"] {
 	/* Anel de foco só para navegação por teclado em botões e links.
 	   Campos de texto têm seu próprio realce (ring) e ficam de fora. */
 	:is(button, a, [role="button"], [role="tab"], summary):focus-visible {
-		outline: 2px solid oklch(62% 0.19 280 / 0.7);
+		outline: 2px solid rgb(244 129 32 / 0.7);
 		outline-offset: 2px;
 	}
 	:is(input, textarea, select, [contenteditable]):focus,
@@ -166,7 +166,20 @@ body {
 }
 
 ::selection {
-	background: oklch(62% 0.19 280 / 0.35);
+	background: rgb(244 129 32 / 0.35);
+}
+
+/*
+ * Texto sobre fundo laranja: o branco do Kumo tem contraste baixo (~2,5:1) em
+ * #f48120, então usamos um marrom quase preto (~8:1). O !important é necessário
+ * porque os componentes do Kumo fixam o branco com !text-white. A regra fica em
+ * @layer base: entre declarações !important, a camada anterior (base) vence a das utilities.
+ */
+@layer base {
+	html:root[data-mode="dark"] .bg-kumo-brand,
+	html:root[data-mode="dark"] .bg-kumo-brand:hover {
+		color: oklch(19% 0.03 55) !important;
+	}
 }
 
 /* Barras de rolagem discretas */

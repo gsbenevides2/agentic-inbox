@@ -19,7 +19,7 @@ import { useUIStore } from "~/hooks/useUIStore";
 import type { Email } from "~/types";
 
 export function meta() {
-	return [{ title: "Busca · Agentic Inbox" }];
+	return [{ title: "Busca · CF Email" }];
 }
 
 function highlightTerms(text: string, query: string): React.ReactNode {

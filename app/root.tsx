@@ -82,11 +82,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
 		<html lang="pt-BR" data-mode="dark">
 			<head>
 				<meta charSet="UTF-8" />
-				<meta name="theme-color" content="#121318" />
-				<meta name="application-name" content="Agentic Inbox" />
+				<meta name="theme-color" content="#0d0d0d" />
+				<meta name="application-name" content="CF Email" />
 				<meta name="mobile-web-app-capable" content="yes" />
 				<meta name="apple-mobile-web-app-capable" content="yes" />
-				<meta name="apple-mobile-web-app-title" content="Inbox" />
+				<meta name="apple-mobile-web-app-title" content="CF Email" />
 				<meta name="apple-mobile-web-app-status-bar-style" content="black" />
 				{/* use-credentials: o manifesto precisa enviar o cookie do Cloudflare Access */}
 				<link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
@@ -106,7 +106,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 					sizes="48x48 32x32 16x16"
 				/>
 				<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-				<title>Agentic Inbox</title>
+				<title>CF Email</title>
 				<Meta />
 				<Links />
 			</head>

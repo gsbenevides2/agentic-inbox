@@ -1,12 +1,12 @@
 /*
- * Service worker do Agentic Inbox.
+ * Service worker do CF Email.
  *
  * Objetivos: permitir instalar o app e mostrar uma página offline amigável.
  * Por privacidade e segurança, NUNCA guarda e-mails, respostas da API, páginas
  * HTML ou qualquer coisa protegida pelo Cloudflare Access. Só guarda arquivos
  * estáticos públicos (JS/CSS com hash, ícones) e a página offline.
  */
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC_CACHE = `inbox-static-${VERSION}`;
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/icons/icon-192.png", "/icons/icon.svg"];

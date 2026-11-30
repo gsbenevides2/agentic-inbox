@@ -12,7 +12,7 @@ import { useMailbox } from "~/queries/mailboxes";
 import { useUIStore } from "~/hooks/useUIStore";
 
 export function meta({ params }: { params: { mailboxId?: string } }) {
-	return [{ title: params.mailboxId ? `${params.mailboxId} · Agentic Inbox` : "Agentic Inbox" }];
+	return [{ title: params.mailboxId ? `${params.mailboxId} · CF Email` : "CF Email" }];
 }
 
 export default function MailboxRoute() {

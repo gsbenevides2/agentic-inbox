@@ -40,7 +40,7 @@ import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
 import { useAppSettings, useTestGotify, useUpdateAppSettings } from "~/queries/settings";
 
 export function meta() {
-	return [{ title: "Configurações · Agentic Inbox" }];
+	return [{ title: "Configurações · CF Email" }];
 }
 
 const MCP_TOOLS = [
@@ -339,10 +339,10 @@ export default function SettingsRoute() {
 					<Section
 						icon={<DeviceMobileIcon size={20} weight="duotone" />}
 						title="Aplicativo"
-						description="Instale o Agentic Inbox como aplicativo no celular ou no computador: abre em janela própria, com ícone na tela inicial."
+						description="Instale o CF Email como aplicativo no celular ou no computador: abre em janela própria, com ícone na tela inicial."
 					>
 						{pwa.installed ? (
-							<Callout tone="success">O Agentic Inbox já está instalado neste dispositivo.</Callout>
+							<Callout tone="success">O CF Email já está instalado neste dispositivo.</Callout>
 						) : pwa.canInstall ? (
 							<div className="flex flex-wrap items-center gap-3">
 								<Button
@@ -620,7 +620,7 @@ export default function SettingsRoute() {
 							<CopyField value={mcpUrl} />
 						</Field>
 						<Field label="Adicionar ao Claude Code">
-							<CopyField value={`claude mcp add --transport http agentic-inbox ${mcpUrl}`} />
+							<CopyField value={`claude mcp add --transport http cf-email ${mcpUrl}`} />
 						</Field>
 						<Callout tone="warning">
 							O endpoint <code>/mcp</code> fica atrás do Cloudflare Access. Clientes MCP precisam de um token de serviço do Access

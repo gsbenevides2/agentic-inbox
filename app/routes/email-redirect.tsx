@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "react-router";
 import api from "~/services/api";
 
 export function meta() {
-	return [{ title: "Abrindo e-mail… · Agentic Inbox" }];
+	return [{ title: "Abrindo e-mail… · CF Email" }];
 }
 
 /**

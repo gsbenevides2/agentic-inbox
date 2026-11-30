@@ -26,7 +26,7 @@ import { useCreateMailbox, useDeleteMailbox, useMailboxes } from "~/queries/mail
 import { queryKeys } from "~/queries/keys";
 
 export function meta() {
-	return [{ title: "Caixas de e-mail · Agentic Inbox" }];
+	return [{ title: "Caixas de e-mail · CF Email" }];
 }
 
 function sanitizePrefix(value: string) {
@@ -140,7 +140,7 @@ export default function HomeRoute() {
 							animate={{ scale: 1, rotate: 0, opacity: 1 }}
 							transition={{ type: "spring", stiffness: 380, damping: 16, delay: 0.05 }}
 							whileHover={{ rotate: -8, scale: 1.06 }}
-							className="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-kumo-brand to-fuchsia-500 text-white shadow-lg shadow-kumo-brand/30"
+							className="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-kumo-brand to-amber-500 text-white shadow-lg shadow-kumo-brand/30"
 						>
 							<EnvelopeSimpleOpenIcon size={26} weight="duotone" />
 						</motion.div>
@@ -185,7 +185,7 @@ export default function HomeRoute() {
 								to={`/mailbox/${account.id}`}
 								className="group relative flex items-center gap-4 rounded-2xl bg-kumo-base p-4 no-underline ring-1 ring-kumo-line transition-all hover:-translate-y-0.5 hover:bg-kumo-elevated hover:ring-kumo-interact hover:shadow-xl hover:shadow-black/30"
 							>
-								<Avatar name={account.name} size="lg" />
+								<Avatar name={account.name} email={account.email} size="lg" />
 								<div className="min-w-0 flex-1">
 									<div className="truncate text-sm font-semibold capitalize text-kumo-default">{account.name}</div>
 									<div className="truncate text-[13px] text-kumo-subtle">{account.email}</div>
@@ -339,7 +339,7 @@ export default function HomeRoute() {
 					</Field>
 
 					<div className="flex items-center gap-3 rounded-xl bg-kumo-recessed p-3 ring-1 ring-kumo-line">
-						<Avatar name={previewName} size="md" />
+						<Avatar name={previewName} email={previewEmail} size="md" />
 						<div className="min-w-0">
 							<div className="text-[11px] uppercase tracking-wider text-kumo-inactive">Os destinatários verão</div>
 							<div className="truncate text-sm text-kumo-default">

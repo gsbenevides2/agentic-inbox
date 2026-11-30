@@ -417,7 +417,7 @@ export default function EmailListRoute() {
 
 										<div className="relative flex items-start gap-3 px-4 py-3 md:px-5">
 											<div className="relative mt-0.5">
-												<Avatar name={avatarName} size="md" muted={isDraft} />
+												<Avatar name={avatarName} email={avatarName} size="md" muted={isDraft} />
 												<AnimatePresence>
 													{unreadRow && (
 														<motion.span

@@ -152,7 +152,7 @@ export default function Sidebar() {
 					className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent p-2 text-left transition-colors hover:bg-kumo-tint"
 					title="Trocar de caixa"
 				>
-					<Avatar name={displayName} size="md" />
+					<Avatar name={displayName} email={email} size="md" />
 					<div className="min-w-0 flex-1">
 						<div className="truncate text-sm font-semibold text-kumo-default">{displayName}</div>
 						<div className="truncate text-xs text-kumo-subtle">{email}</div>

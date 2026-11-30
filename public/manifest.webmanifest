@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Agentic Inbox",
-  "short_name": "Inbox",
+  "name": "CF Email",
+  "short_name": "CF Email",
   "description": "Cliente de e-mail auto-hospedado com confirmação de entrega e abertura.",
   "lang": "pt-BR",
   "dir": "ltr",
@@ -9,8 +9,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#121318",
-  "theme_color": "#121318",
+  "background_color": "#0d0d0d",
+  "theme_color": "#0d0d0d",
   "categories": ["productivity", "business"],
   "launch_handler": { "client_mode": ["navigate-existing", "auto"] },
   "icons": [
