@@ -473,7 +473,7 @@ export default function SettingsRoute() {
 									max={10}
 									value={app.gotify.priority}
 									onChange={(e) => setGotify({ priority: Number(e.target.value) })}
-									className="w-full accent-[var(--color-kumo-brand)]"
+									className="w-full rounded accent-[var(--color-kumo-brand)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-kumo-brand/70"
 								/>
 							</Field>
 

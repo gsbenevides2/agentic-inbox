@@ -11,6 +11,7 @@ import {
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { useChanged } from "~/components/ui/Micro";
 import { collapseVariants, EASE_OUT } from "~/lib/motion";
 import { formatFullDate, formatRelative } from "shared/dates";
 import { useEmailTracking } from "~/queries/emails";
@@ -43,6 +44,7 @@ export function TrackingBadge({
 	trackOpens?: boolean;
 	openCount?: number;
 }) {
+	const changed = useChanged(`${status}-${trackOpens}-${openCount}`);
 	if (!status) return null;
 
 	let icon: React.ReactNode;
@@ -85,7 +87,7 @@ export function TrackingBadge({
 			{/* A chave muda com o status/contagem: o selo "pula" a cada nova abertura */}
 			<span
 				key={`${status}-${trackOpens}-${openCount}`}
-				className={`inline-flex shrink-0 animate-bump items-center gap-1 text-[11px] font-medium transition-colors ${className}`}
+				className={`inline-flex shrink-0 ${changed ? "animate-bump" : ""} items-center gap-1 text-[11px] font-medium transition-colors ${className}`}
 			>
 				{icon}
 				{label}
