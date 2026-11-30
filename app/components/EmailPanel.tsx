@@ -4,7 +4,9 @@
 
 import { Button, useKumoToastManager } from "@cloudflare/kumo";
 import { TrashIcon } from "@phosphor-icons/react";
-import { useEffect, useMemo, useState } from "react";
+import { motion } from "motion/react";
+import { staggerContainer, staggerItem } from "~/lib/motion";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { Folders } from "shared/folders";
 import { resolveTrackingSettings } from "shared/settings";
@@ -24,20 +26,20 @@ import type { Email, Folder, Mailbox } from "~/types";
 
 function EmailPanelSkeleton() {
 	return (
-		<div className="animate-pulse space-y-5 p-6">
-			<div className="h-6 w-2/3 rounded bg-kumo-fill" />
+		<div className="space-y-5 p-6">
+			<div className="h-6 w-2/3 rounded shimmer" />
 			<div className="flex items-center gap-3">
-				<div className="h-11 w-11 rounded-full bg-kumo-fill" />
+				<div className="h-11 w-11 rounded-full shimmer" />
 				<div className="flex-1 space-y-2">
-					<div className="h-3 w-48 rounded bg-kumo-fill" />
-					<div className="h-2.5 w-28 rounded bg-kumo-fill" />
+					<div className="h-3 w-48 rounded shimmer" />
+					<div className="h-2.5 w-28 rounded shimmer" />
 				</div>
 			</div>
-			<div className="space-y-2.5 rounded-xl bg-kumo-recessed p-5">
-				<div className="h-2.5 w-full rounded bg-kumo-fill" />
-				<div className="h-2.5 w-5/6 rounded bg-kumo-fill" />
-				<div className="h-2.5 w-4/6 rounded bg-kumo-fill" />
-				<div className="h-2.5 w-3/4 rounded bg-kumo-fill" />
+			<div className="space-y-2.5 rounded-xl bg-kumo-recessed/60 p-5">
+				<div className="h-2.5 w-full rounded shimmer" />
+				<div className="h-2.5 w-5/6 rounded shimmer" />
+				<div className="h-2.5 w-4/6 rounded shimmer" />
+				<div className="h-2.5 w-3/4 rounded shimmer" />
 			</div>
 		</div>
 	);
@@ -85,7 +87,14 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 	// Reset expanded state only when the selected email changes, not on every refetch.
 	// Using allMessages as a dependency would reset user expand/collapse state on background refetches.
 	const currentEmailId = email?.id;
-	useEffect(() => { if (allMessages.length > 1) setExpandedMessages(new Set([allMessages[0].id])); }, [currentEmailId]); // eslint-disable-line react-hooks/exhaustive-deps
+	// A conversa costuma chegar depois do e-mail; inicializa uma vez por e-mail,
+	// assim que houver mais de uma mensagem, expandindo a mais recente.
+	const expandedInitFor = useRef<string | null>(null);
+	useEffect(() => {
+		if (!currentEmailId || allMessages.length < 2 || expandedInitFor.current === currentEmailId) return;
+		expandedInitFor.current = currentEmailId;
+		setExpandedMessages(new Set([allMessages[0].id]));
+	}, [currentEmailId, allMessages]);
 
 	const toggleExpand = (msgId: string) => { setExpandedMessages((prev) => { const next = new Set(prev); if (next.has(msgId)) next.delete(msgId); else next.add(msgId); return next; }); };
 
@@ -204,12 +213,17 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 			<div className="flex-1 overflow-y-auto">
 				<EmailPanelHeader subject={email.subject} messageCount={allMessages.length} showThreadCount={hasThread} />
 				{hasThread ? (
-					<div className="space-y-2.5 px-4 pb-8 pt-3 md:px-6">
+					<motion.div
+						variants={staggerContainer(0.04, 0.05)}
+						initial="initial"
+						animate="animate"
+						className="space-y-2.5 px-4 pb-8 pt-3 md:px-6"
+					>
 						{allMessages.map((msg, idx) => {
 							const isDraft = draftMessageIds.has(msg.id);
 							return (
+								<motion.div key={msg.id} variants={staggerItem}>
 								<ThreadMessage
-									key={msg.id}
 									email={msg}
 									mailboxId={mailboxId}
 									mailboxEmail={currentMailbox?.email}
@@ -224,9 +238,10 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 									onViewSource={() => setSourceViewEmail(msg)}
 									onPreviewImage={(url, filename) => setPreviewImage({ url, filename })}
 								/>
+								</motion.div>
 							);
 						})}
-					</div>
+					</motion.div>
 				) : (
 					<SingleMessageView
 						email={email}

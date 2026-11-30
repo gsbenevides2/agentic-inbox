@@ -1,5 +1,7 @@
 import { Tooltip } from "@cloudflare/kumo";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { EASE_OUT } from "~/lib/motion";
 
 /** Botão quadrado da barra de ferramentas do editor. */
 export function ToolButton({
@@ -79,16 +81,21 @@ export function ToolbarPopover({
 	return (
 		<div ref={ref} className="relative">
 			{trigger({ open, toggle: () => setOpen((o) => !o) })}
-			{open && (
-				<div
-					className={`absolute top-full z-50 mt-1.5 animate-slide-up rounded-xl bg-kumo-elevated p-2 shadow-2xl shadow-black/50 ring-1 ring-kumo-line ${
-						align === "right" ? "right-0" : "left-0"
-					}`}
-					style={{ width }}
-				>
-					{children(() => setOpen(false))}
-				</div>
-			)}
+			<AnimatePresence>
+				{open && (
+					<motion.div
+						initial={{ opacity: 0, scale: 0.95, y: -4 }}
+						animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: 0.16, ease: EASE_OUT } }}
+						exit={{ opacity: 0, scale: 0.97, y: -2, transition: { duration: 0.1 } }}
+						className={`absolute top-full z-50 mt-1.5 rounded-xl bg-kumo-elevated p-2 shadow-2xl shadow-black/50 ring-1 ring-kumo-line ${
+							align === "right" ? "right-0 origin-top-right" : "left-0 origin-top-left"
+						}`}
+						style={{ width }}
+					>
+						{children(() => setOpen(false))}
+					</motion.div>
+				)}
+			</AnimatePresence>
 		</div>
 	);
 }

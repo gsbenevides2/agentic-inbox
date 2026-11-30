@@ -537,7 +537,7 @@ export default function RichTextEditor({
 	}, [value, editor, autoFocusStart]);
 
 	if (!editor) {
-		return <div className="animate-pulse rounded-xl bg-kumo-recessed" style={{ minHeight: minHeight + 42 }} />;
+		return <div className="shimmer rounded-xl" style={{ minHeight: minHeight + 42 }} />;
 	}
 
 	return (

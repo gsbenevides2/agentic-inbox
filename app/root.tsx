@@ -12,6 +12,7 @@ import {
 } from "@cloudflare/kumo";
 import { WarningIcon } from "@phosphor-icons/react";
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "motion/react";
 import { forwardRef, useState } from "react";
 import {
 	isRouteErrorResponse,
@@ -124,13 +125,16 @@ export default function App() {
 	const [queryClient] = useState(getQueryClient);
 	return (
 		<QueryClientProvider client={queryClient}>
-			<LinkProvider component={KumoLink}>
-				<TooltipProvider>
-					<Toasty>
-						<Outlet />
-					</Toasty>
-				</TooltipProvider>
-			</LinkProvider>
+			{/* reducedMotion="user": respeita "reduzir movimento" do sistema */}
+			<MotionConfig reducedMotion="user">
+				<LinkProvider component={KumoLink}>
+					<TooltipProvider>
+						<Toasty>
+							<Outlet />
+						</Toasty>
+					</TooltipProvider>
+				</LinkProvider>
+			</MotionConfig>
 		</QueryClientProvider>
 	);
 }

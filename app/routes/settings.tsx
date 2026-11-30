@@ -19,6 +19,7 @@ import {
 	WarningCircleIcon,
 	WrenchIcon,
 } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 import {
@@ -30,6 +31,8 @@ import {
 } from "shared/settings";
 import RichTextEditor from "~/components/editor/RichTextEditor";
 import { Field, inputClass, SegmentedControl } from "~/components/ui/Field";
+import { SwapIcon } from "~/components/ui/Micro";
+import { collapseVariants, springSoft, staggerContainer, staggerItem } from "~/lib/motion";
 import { htmlToPlainText } from "~/lib/utils";
 import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
 import { useAppSettings, useTestGotify, useUpdateAppSettings } from "~/queries/settings";
@@ -69,7 +72,7 @@ function Section({
 	badge?: ReactNode;
 }) {
 	return (
-		<section className="overflow-hidden rounded-2xl bg-kumo-base ring-1 ring-kumo-line">
+		<motion.section variants={staggerItem} className="overflow-hidden rounded-2xl bg-kumo-base ring-1 ring-kumo-line">
 			<div className="flex items-start gap-3.5 border-b border-kumo-line px-5 py-4">
 				<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-kumo-brand/15 text-kumo-brand ring-1 ring-kumo-brand/25">
 					{icon}
@@ -83,7 +86,7 @@ function Section({
 				</div>
 			</div>
 			<div className="space-y-5 px-5 py-5">{children}</div>
-		</section>
+		</motion.section>
 	);
 }
 
@@ -179,6 +182,9 @@ export default function SettingsRoute() {
 	const [showToken, setShowToken] = useState(false);
 	const [publicCheck, setPublicCheck] = useState<PublicCheck>({ state: "idle" });
 	const [isSaving, setIsSaving] = useState(false);
+	const [justSaved, setJustSaved] = useState(false);
+	/** Estado salvo da caixa, para saber se há alterações pendentes. */
+	const [mailboxBaseline, setMailboxBaseline] = useState<string | null>(null);
 
 	useEffect(() => {
 		if (!mailbox) return;
@@ -188,6 +194,7 @@ export default function SettingsRoute() {
 		setSignatureHtml(s.signature?.html || (s.signature?.text ? `<p>${s.signature.text.replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p>` : ""));
 		setTrackOpensDefault(resolveTrackingSettings(s.tracking).opens);
 		setNotifications(resolveNotificationSettings(s.notifications));
+		setMailboxBaseline(null);
 	}, [mailbox]);
 
 	useEffect(() => {
@@ -198,6 +205,23 @@ export default function SettingsRoute() {
 		() => savedAppSettings !== undefined && JSON.stringify(savedAppSettings) !== JSON.stringify(app),
 		[savedAppSettings, app],
 	);
+
+	const mailboxSnapshot = JSON.stringify({ displayName, signatureEnabled, signatureHtml, trackOpensDefault, notifications });
+	// A linha de base é capturada logo depois que os campos são preenchidos
+	// (e após o editor normalizar a assinatura).
+	useEffect(() => {
+		if (!mailbox || mailboxBaseline !== null) return;
+		const t = setTimeout(() => setMailboxBaseline(mailboxSnapshot), 250);
+		return () => clearTimeout(t);
+	}, [mailbox, mailboxBaseline, mailboxSnapshot]);
+	const mailboxDirty = mailboxBaseline !== null && mailboxBaseline !== mailboxSnapshot;
+	const needsInitialSave = !!savedAppSettings && !savedAppSettings.publicUrl;
+	const showSaveBar = mailboxDirty || appDirty || needsInitialSave || justSaved;
+	const saveHint = appDirty
+		? "Há alterações globais não salvas"
+		: mailboxDirty
+			? "Você tem alterações não salvas"
+			: "Salve para definir a URL pública";
 
 	const effectivePublicUrl = app.publicUrl || origin;
 	const mcpUrl = `${origin}/mcp`;
@@ -227,7 +251,9 @@ export default function SettingsRoute() {
 			// conseguiria rastrear aberturas; usa o endereço atual como padrão.
 			const nextApp = app.publicUrl ? app : { ...app, publicUrl: origin };
 			if (appDirty || !savedAppSettings?.publicUrl) await updateAppSettings.mutateAsync(nextApp);
-			toastManager.add({ title: "Configurações salvas" });
+			setMailboxBaseline(mailboxSnapshot);
+			setJustSaved(true);
+			setTimeout(() => setJustSaved(false), 1600);
 		} catch (err) {
 			toastManager.add({
 				title: "Não foi possível salvar",
@@ -292,7 +318,7 @@ export default function SettingsRoute() {
 					</p>
 				</div>
 
-				<div className="space-y-5">
+				<motion.div variants={staggerContainer(0.06, 0.04)} initial="initial" animate="animate" className="space-y-5">
 					{/* Conta */}
 					<Section icon={<UserCircleIcon size={20} weight="duotone" />} title="Conta" description="Como você aparece para quem recebe seus e-mails.">
 						<div className="grid gap-4 sm:grid-cols-2">
@@ -369,10 +395,14 @@ export default function SettingsRoute() {
 								</Button>
 							</div>
 						</Field>
+						<AnimatePresence initial={false} mode="wait">
 						{publicCheck.state === "ok" && (
-							<Callout tone="success">Tudo certo: o pixel de rastreamento está acessível publicamente.</Callout>
+							<motion.div key="ok" variants={collapseVariants} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
+								<Callout tone="success">Tudo certo: o pixel de rastreamento está acessível publicamente.</Callout>
+							</motion.div>
 						)}
 						{publicCheck.state === "blocked" && (
+							<motion.div key="blocked" variants={collapseVariants} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
 							<Callout tone="danger">
 								{publicCheck.message}
 								<div className="mt-1 text-kumo-subtle">
@@ -380,7 +410,9 @@ export default function SettingsRoute() {
 									política de ação <strong>Bypass</strong> para “Everyone”.
 								</div>
 							</Callout>
+							</motion.div>
 						)}
+						</AnimatePresence>
 					</Section>
 
 					{/* Notificações */}
@@ -525,17 +557,54 @@ export default function SettingsRoute() {
 							</div>
 						</div>
 					</Section>
-				</div>
+				</motion.div>
 			</div>
 
-			{/* Barra de salvar */}
+			{/* Barra de salvar: aparece só quando há algo para salvar */}
 			<div className="pointer-events-none sticky bottom-0 flex justify-center px-4 pb-4">
-				<div className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-kumo-elevated/95 py-2 pl-4 pr-2 shadow-2xl shadow-black/50 ring-1 ring-kumo-line backdrop-blur">
-					<span className="text-xs text-kumo-subtle">{appDirty ? "Há alterações globais não salvas" : "Salve para aplicar as alterações"}</span>
-					<Button variant="primary" onClick={handleSave} loading={isSaving}>
-						Salvar alterações
-					</Button>
-				</div>
+				<AnimatePresence>
+					{showSaveBar && (
+						<motion.div
+							key="savebar"
+							initial={{ y: 80, opacity: 0, scale: 0.96 }}
+							animate={{ y: 0, opacity: 1, scale: 1 }}
+							exit={{ y: 80, opacity: 0, scale: 0.96, transition: { duration: 0.2 } }}
+							transition={springSoft}
+							className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-kumo-elevated/95 py-2 pl-4 pr-2 shadow-2xl shadow-black/50 ring-1 ring-kumo-line backdrop-blur"
+						>
+							<AnimatePresence mode="wait" initial={false}>
+								<motion.span
+									key={justSaved ? "saved" : saveHint}
+									initial={{ opacity: 0, y: 4 }}
+									animate={{ opacity: 1, y: 0 }}
+									exit={{ opacity: 0, y: -4 }}
+									transition={{ duration: 0.15 }}
+									className={`flex items-center gap-1.5 text-xs ${justSaved ? "font-medium text-kumo-success" : "text-kumo-subtle"}`}
+								>
+									{justSaved ? (
+										<>
+											<CheckCircleIcon size={15} weight="fill" /> Alterações salvas
+										</>
+									) : (
+										<>
+											<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-kumo-warning" />
+											{saveHint}
+										</>
+									)}
+								</motion.span>
+							</AnimatePresence>
+							<Button
+								variant="primary"
+								onClick={handleSave}
+								loading={isSaving}
+								disabled={justSaved}
+								icon={justSaved ? <SwapIcon id="ok"><CheckIcon size={15} weight="bold" /></SwapIcon> : undefined}
+							>
+								{justSaved ? "Salvo" : "Salvar alterações"}
+							</Button>
+						</motion.div>
+					)}
+				</AnimatePresence>
 			</div>
 		</div>
 	);

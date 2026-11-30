@@ -3,7 +3,9 @@
 //     https://opensource.org/licenses/Apache-2.0
 
 import { useEffect, useRef } from "react";
-import { Outlet, useParams } from "react-router";
+import { motion } from "motion/react";
+import { Outlet, useLocation, useParams } from "react-router";
+import { pageVariants } from "~/lib/motion";
 import Header from "~/components/Header";
 import Sidebar from "~/components/Sidebar";
 import { useMailbox } from "~/queries/mailboxes";
@@ -19,6 +21,9 @@ export default function MailboxRoute() {
 	useMailbox(mailboxId);
 	const prevMailboxIdRef = useRef<string | undefined>(undefined);
 	const { isSidebarOpen, closeSidebar, closePanel } = useUIStore();
+	const location = useLocation();
+	// Anima a troca de seção (lista ↔ busca ↔ configurações), não cada pasta.
+	const section = location.pathname.includes("/settings") ? "settings" : location.pathname.includes("/search") ? "search" : "list";
 
 	useEffect(() => {
 		if (prevMailboxIdRef.current && mailboxId && prevMailboxIdRef.current !== mailboxId) {
@@ -53,9 +58,15 @@ export default function MailboxRoute() {
 			<div className="flex min-w-0 flex-1 flex-col md:py-2 md:pr-2">
 				<div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-kumo-base md:rounded-xl md:ring-1 md:ring-kumo-line">
 					<Header />
-					<main className="min-h-0 flex-1 overflow-hidden">
+					<motion.main
+						key={section}
+						variants={pageVariants}
+						initial="initial"
+						animate="animate"
+						className="min-h-0 flex-1 overflow-hidden"
+					>
 						<Outlet />
-					</main>
+					</motion.main>
 				</div>
 			</div>
 		</div>
