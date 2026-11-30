@@ -123,7 +123,7 @@ export default function HomeRoute() {
 	const previewName = newName.trim() || newPrefix || "Nome";
 
 	return (
-		<div className="relative min-h-screen overflow-hidden bg-kumo-surface">
+		<div className="relative min-h-dvh overflow-hidden bg-kumo-surface">
 			{/* Brilho de fundo */}
 			<div className="pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[900px] -translate-x-1/2 rounded-full bg-kumo-brand/10 blur-3xl" />
 

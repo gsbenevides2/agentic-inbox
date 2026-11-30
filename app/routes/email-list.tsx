@@ -219,9 +219,11 @@ export default function EmailListRoute() {
 	useEffect(() => {
 		if (!deepLinkId) return;
 		selectEmail(deepLinkId);
+		if (mailboxId) updateEmail.mutate({ mailboxId, id: deepLinkId, data: { read: true } });
 		const next = new URLSearchParams(searchParams);
 		next.delete("email");
 		setSearchParams(next, { replace: true });
+	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [deepLinkId, searchParams, selectEmail, setSearchParams]);
 
 	const hasUnread = (email: Email) =>

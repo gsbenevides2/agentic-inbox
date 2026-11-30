@@ -179,9 +179,12 @@ export async function notifyMailbox(env: Env, mailboxId: string, event: Notifica
 		const prefs = resolveNotificationSettings(mailboxSettings.notifications);
 
 		const base = app.publicUrl || null;
+		// Link direto: a rota /email/<id> descobre a pasta e abre a mensagem.
 		const link = (folder: string, emailId?: string) =>
 			base
-				? `${base}/mailbox/${encodeURIComponent(mailboxId)}/emails/${folder}${emailId ? `?email=${encodeURIComponent(emailId)}` : ""}`
+				? emailId
+					? `${base}/mailbox/${encodeURIComponent(mailboxId)}/email/${encodeURIComponent(emailId)}`
+					: `${base}/mailbox/${encodeURIComponent(mailboxId)}/emails/${folder}`
 				: null;
 
 		let msg: GotifyMessage | null = null;
