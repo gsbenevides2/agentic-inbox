@@ -28,7 +28,7 @@ export default function SingleMessageView({ email, mailboxId, mailboxEmail, onPr
 			className="space-y-4 px-4 pb-8 pt-3 md:px-6"
 		>
 			<motion.div variants={staggerItem} className="flex items-start gap-3">
-				<Avatar name={name && !isSelf ? name : email.sender} size="lg" />
+				<Avatar name={name && !isSelf ? name : email.sender} email={email.sender} size="lg" />
 				<div className="min-w-0 flex-1">
 					<div className="flex items-baseline justify-between gap-3">
 						<div className="min-w-0 truncate text-sm">

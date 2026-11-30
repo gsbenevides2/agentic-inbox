@@ -41,7 +41,7 @@ export const HTML_STARTER_TEMPLATE = `<!DOCTYPE html>
     .card { background: #ffffff; border-radius: 12px; padding: 32px; }
     h1 { margin: 0 0 16px; font-size: 22px; }
     p { margin: 0 0 12px; line-height: 1.6; }
-    .button { display: inline-block; background: #6d5dfc; color: #ffffff !important; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: bold; }
+    .button { display: inline-block; background: #f48120; color: #1a1006 !important; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: bold; }
     .footer { text-align: center; font-size: 12px; color: #6b7280; margin-top: 16px; }
   </style>
 </head>

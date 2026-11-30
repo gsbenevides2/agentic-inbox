@@ -1,9 +1,9 @@
 <div align="center">
-  <h1>Agentic Inbox</h1>
+  <h1>CF Email</h1>
   <p><em>Cliente de e-mail auto-hospedado com servidor MCP, rodando inteiramente no Cloudflare Workers</em></p>
 </div>
 
-O Agentic Inbox permite enviar, receber e organizar e-mails por uma interface web moderna (tema escuro, em português), usando a sua própria conta Cloudflare. Os e-mails chegam pelo [Cloudflare Email Routing](https://developers.cloudflare.com/email-routing/), cada caixa fica isolada em um [Durable Object](https://developers.cloudflare.com/durable-objects/) com SQLite, e os anexos ficam no [R2](https://developers.cloudflare.com/r2/).
+O CF Email permite enviar, receber e organizar e-mails por uma interface web moderna (tema escuro, em português), usando a sua própria conta Cloudflare. Os e-mails chegam pelo [Cloudflare Email Routing](https://developers.cloudflare.com/email-routing/), cada caixa fica isolada em um [Durable Object](https://developers.cloudflare.com/durable-objects/) com SQLite, e os anexos ficam no [R2](https://developers.cloudflare.com/r2/).
 
 Ferramentas de IA (Claude Code, Cursor etc.) podem operar as caixas pelo **servidor MCP** em `/mcp`.
 
@@ -31,7 +31,7 @@ Ferramentas de IA (Claude Code, Cursor etc.) podem operar as caixas pelo **servi
 ### Conectar um cliente MCP
 
 ```bash
-claude mcp add --transport http agentic-inbox https://seu-dominio/mcp
+claude mcp add --transport http cf-email https://seu-dominio/mcp
 ```
 
 O `/mcp` fica atrás do Cloudflare Access: use um [token de serviço](https://developers.cloudflare.com/cloudflare-one/identity/service-tokens/) (cabeçalhos `CF-Access-Client-Id` e `CF-Access-Client-Secret`). Quem passa pela política do Access pode operar em **qualquer** caixa: o Access é a única fronteira de confiança.

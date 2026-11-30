@@ -57,7 +57,7 @@ export default function ThreadMessage({
 			{/* Cabeçalho: clicar recolhe/expande */}
 			<div className="flex items-start gap-3 px-4 py-3">
 				<button type="button" onClick={onToggleExpand} className="flex min-w-0 flex-1 items-start gap-3 text-left">
-					<Avatar name={avatarName} size={isExpanded ? "md" : "sm"} muted={isDraft} className="transition-all duration-200" />
+					<Avatar name={avatarName} email={email.sender} size={isExpanded ? "md" : "sm"} muted={isDraft} className="transition-all duration-200" />
 					<div className="min-w-0 flex-1">
 						<div className="flex items-baseline gap-2">
 							<span className={`truncate text-[13.5px] font-semibold ${isDraft ? "text-kumo-warning" : "text-kumo-default"}`}>{label}</span>

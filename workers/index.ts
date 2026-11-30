@@ -124,7 +124,7 @@ app.post("/api/v1/settings/gotify/test", async (c) => {
 	try {
 		await sendGotify(cfg, {
 			title: "Notificação de teste",
-			message: "Tudo certo! O **Agentic Inbox** consegue enviar notificações para o seu celular. 📬",
+			message: "Tudo certo! O **CF Email** consegue enviar notificações para o seu celular. 📬",
 		});
 		return c.json({ ok: true });
 	} catch (e) {
