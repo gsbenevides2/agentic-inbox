@@ -19,7 +19,7 @@
 	"send_email": [
 		{
 			"name": "EMAIL",
-			"remote": false
+			"remote": true
 		}
 	],
 	"r2_buckets": [
