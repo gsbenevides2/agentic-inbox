@@ -136,10 +136,10 @@ export function parseSearchQuery(input: string): ParsedSearch {
 				}
 				break;
 			case "before":
-				result.date_end = normalizeDate(value);
+				result.date_end = normalizeDate(value, true);
 				break;
 			case "after":
-				result.date_start = normalizeDate(value);
+				result.date_start = normalizeDate(value, false);
 				break;
 		}
 	}
@@ -147,16 +147,117 @@ export function parseSearchQuery(input: string): ParsedSearch {
 	return result;
 }
 
+const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 /**
- * Normalize a date string to ISO format. Accepts YYYY-MM-DD or various
- * Date-parseable strings.
+ * Normalize a date string to ISO format. YYYY-MM-DD is read as a local day:
+ * start of the day for `after:`, end of the day for `before:` (inclusive).
  */
-function normalizeDate(value: string): string | undefined {
+function normalizeDate(value: string, endOfDay: boolean): string | undefined {
 	try {
-		const d = new Date(value);
+		const m = DATE_ONLY_RE.exec(value.trim());
+		const d = m
+			? new Date(+m[1], +m[2] - 1, +m[3], endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0, endOfDay ? 999 : 0)
+			: new Date(value);
 		if (isNaN(d.getTime())) return undefined;
 		return d.toISOString();
 	} catch {
 		return undefined;
 	}
+}
+
+/* ------------------------------------------------------------------ *
+ * Filtros estruturados (usados pela barra de filtros)
+ * ------------------------------------------------------------------ */
+
+/** Data local no formato YYYY-MM-DD. */
+export function toDateKey(date: Date): string {
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Converte um ISO (vindo de normalizeDate) de volta para YYYY-MM-DD local. */
+export function dateKeyFromIso(iso: string | undefined): string {
+	if (!iso) return "";
+	const d = new Date(iso);
+	return isNaN(d.getTime()) ? "" : toDateKey(d);
+}
+
+export interface SearchFilters {
+	/** Texto livre */
+	text: string;
+	from: string;
+	to: string;
+	subject: string;
+	/** Id canônico da pasta (inbox, sent, …) ou vazio para qualquer pasta */
+	folder: string;
+	/** Apenas não lidos */
+	unread: boolean;
+	/** Apenas com estrela */
+	starred: boolean;
+	/** Apenas com anexo */
+	attachment: boolean;
+	/** YYYY-MM-DD (inclusive) ou vazio */
+	start: string;
+	/** YYYY-MM-DD (inclusive) ou vazio */
+	end: string;
+}
+
+export const EMPTY_FILTERS: SearchFilters = {
+	text: "",
+	from: "",
+	to: "",
+	subject: "",
+	folder: "",
+	unread: false,
+	starred: false,
+	attachment: false,
+	start: "",
+	end: "",
+};
+
+/** Lê a query da URL e devolve os filtros que a barra consegue representar. */
+export function filtersFromQuery(input: string): SearchFilters {
+	const p = parseSearchQuery(input);
+	return {
+		text: p.query,
+		from: p.from ?? "",
+		to: p.to ?? "",
+		subject: p.subject ?? "",
+		folder: p.folder ?? "",
+		unread: p.is_read === false,
+		starred: p.is_starred === true,
+		attachment: p.has_attachment === true,
+		start: dateKeyFromIso(p.date_start),
+		end: dateKeyFromIso(p.date_end),
+	};
+}
+
+/** Valor de operador: aspas quando há espaço. */
+function operatorValue(value: string): string {
+	const clean = value.replace(/"/g, "").trim();
+	return /\s/.test(clean) ? `"${clean}"` : clean;
+}
+
+/** Monta a query de busca (com operadores em português) a partir dos filtros. */
+export function buildSearchQuery(f: SearchFilters): string {
+	const parts: string[] = [];
+	const text = f.text.trim();
+	if (text) parts.push(text);
+	if (f.from.trim()) parts.push(`de:${operatorValue(f.from)}`);
+	if (f.to.trim()) parts.push(`para:${operatorValue(f.to)}`);
+	if (f.subject.trim()) parts.push(`assunto:${operatorValue(f.subject)}`);
+	if (f.folder) parts.push(`em:${f.folder}`);
+	if (f.unread) parts.push("é:naolido");
+	if (f.starred) parts.push("é:favorito");
+	if (f.attachment) parts.push("tem:anexo");
+	if (f.start) parts.push(`depois:${f.start}`);
+	if (f.end) parts.push(`antes:${f.end}`);
+	return parts.join(" ");
+}
+
+/** Quantos filtros estruturados estão ativos (sem contar o texto livre). */
+export function countActiveFilters(f: SearchFilters): number {
+	return [f.from, f.to, f.subject, f.folder, f.start || f.end]
+		.filter(Boolean).length + (f.unread ? 1 : 0) + (f.starred ? 1 : 0) + (f.attachment ? 1 : 0);
 }

@@ -2,7 +2,7 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
-import { Button, Loader, Pagination, Tooltip } from "@cloudflare/kumo";
+import { Button, Loader, Pagination, Tooltip, useKumoToastManager } from "@cloudflare/kumo";
 import { ArrowLeftIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -11,9 +11,11 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import { getFolderDisplayName } from "shared/folders";
 import MailboxSplitView from "~/components/MailboxSplitView";
 import Avatar from "~/components/ui/Avatar";
+import { BulkActionBar, SelectCheckbox } from "~/components/ui/BulkActionBar";
+import { useEmailSelection } from "~/hooks/useEmailSelection";
 import { stripSearchOperators } from "~/lib/search-parser";
 import { formatListDate, getSnippetText } from "~/lib/utils";
-import { useUpdateEmail } from "~/queries/emails";
+import { useBulkEmailAction, useUpdateEmail } from "~/queries/emails";
 import { SEARCH_PAGE_SIZE, useSearchEmails } from "~/queries/search";
 import { useUIStore } from "~/hooks/useUIStore";
 import type { Email } from "~/types";
@@ -48,6 +50,7 @@ export default function SearchResultsRoute() {
 	const navigate = useNavigate();
 	const { selectedEmailId, isComposing, selectEmail, closePanel } = useUIStore();
 	const updateEmail = useUpdateEmail();
+	const toast = useKumoToastManager();
 	const urlQuery = searchParams.get("q") || "";
 	const [page, setPage] = useState(1);
 	const searchKey = useMemo(() => `${mailboxId ?? ""}::${urlQuery}`, [mailboxId, urlQuery]);
@@ -66,14 +69,54 @@ export default function SearchResultsRoute() {
 	const results = searchData?.results ?? [];
 	const totalCount = searchData?.totalCount ?? 0;
 
+	const resultIds = useMemo(() => results.map((e) => e.id), [results]);
+	const selection = useEmailSelection(resultIds);
+	const { clear: clearSelection } = selection;
+	const bulkAction = useBulkEmailAction();
+
+	// Seleção não sobrevive a nova busca nem a outra página.
+	useEffect(() => {
+		clearSelection();
+	}, [clearSelection, searchKey, currentPage]);
+
 	const handleRowClick = (email: Email) => {
 		selectEmail(email.id);
 		if (!email.read && mailboxId) updateEmail.mutate({ mailboxId, id: email.id, data: { read: true } });
 	};
 
+	/** Resultados não são agrupados por conversa: a ação vale só para os e-mails marcados. */
+	const runBulk = (action: "read" | "unread" | "trash", message: string) => {
+		const rows = results.filter((e) => selection.isSelected(e.id));
+		if (!mailboxId || rows.length === 0) return;
+		const emailIds = rows.map((e) => e.id);
+		if (action === "trash" && selectedEmailId && emailIds.includes(selectedEmailId)) closePanel();
+		bulkAction.mutate(
+			{ mailboxId, emailIds, action },
+			{
+				onSuccess: () => toast.add({ title: message }),
+				onError: () => toast.add({ title: "Não foi possível concluir a ação", variant: "error" }),
+			},
+		);
+		clearSelection();
+	};
+	const selectedCount = selection.count;
+
 	return (
 		<MailboxSplitView selectedEmailId={selectedEmailId} isComposing={isComposing}>
-			<div className="flex h-14 shrink-0 items-center gap-2 border-b border-kumo-line px-3 md:px-4">
+			{selectedCount > 0 && (
+				<BulkActionBar
+					count={selectedCount}
+					allSelected={selection.allSelected}
+					onToggleAll={selection.toggleAll}
+					onMarkRead={() => runBulk("read", `${selectedCount} ${selectedCount === 1 ? "e-mail marcado" : "e-mails marcados"} como lido${selectedCount === 1 ? "" : "s"}`)}
+					onMarkUnread={() => runBulk("unread", `${selectedCount} ${selectedCount === 1 ? "e-mail marcado" : "e-mails marcados"} como não lido${selectedCount === 1 ? "" : "s"}`)}
+					onDelete={() => runBulk("trash", `${selectedCount} ${selectedCount === 1 ? "e-mail movido" : "e-mails movidos"} para a lixeira`)}
+					deleteLabel="Mover para a lixeira"
+					onClear={clearSelection}
+					busy={bulkAction.isPending}
+				/>
+			)}
+			<div className={`flex h-14 shrink-0 items-center gap-2 border-b border-kumo-line px-3 md:px-4 ${selectedCount > 0 ? "hidden" : ""}`}>
 				<Tooltip content="Voltar à caixa de entrada" side="bottom" asChild>
 					<Button
 						variant="ghost"
@@ -138,13 +181,31 @@ export default function SearchResultsRoute() {
 											handleRowClick(email);
 										}
 									}}
-									className={`relative flex cursor-pointer items-start gap-3 border-b border-kumo-line px-4 py-3 transition-colors md:px-5 ${
+									className={`group relative flex cursor-pointer items-start gap-3 border-b border-kumo-line px-4 py-3 transition-colors md:px-5 ${
 										isSelected ? "bg-kumo-brand/10" : "hover:bg-kumo-tint"
 									}`}
 								>
 									{isSelected && (
 										<motion.span layoutId="search-row-selected" transition={springSnappy} className="absolute inset-y-0 left-0 w-[3px] bg-kumo-brand" />
 									)}
+									<div
+										className={`mt-3 transition-opacity duration-150 ${
+											selection.isSelected(email.id) || selectedCount > 0
+												? "opacity-100"
+												: "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+										}`}
+										onClick={(e) => e.stopPropagation()}
+										onKeyDown={(e) => e.stopPropagation()}
+									>
+										<SelectCheckbox
+											checked={selection.isSelected(email.id)}
+											onToggle={(e) => {
+												e.stopPropagation();
+												selection.toggle(index, e.shiftKey);
+											}}
+											label="Selecionar e-mail"
+										/>
+									</div>
 									<div className="relative mt-0.5">
 										<Avatar name={email.sender} size="md" />
 										{!email.read && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-kumo-brand ring-2 ring-kumo-base" />}

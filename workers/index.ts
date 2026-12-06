@@ -252,6 +252,35 @@ app.delete("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 	return c.body(null, 204);
 });
 
+const BULK_ACTIONS = ["read", "unread", "trash", "delete"] as const;
+const BULK_MAX_ITEMS = 200;
+
+app.post("/api/v1/mailboxes/:mailboxId/emails/bulk", async (c: AppContext) => {
+	const body = (await c.req.json().catch(() => null)) as {
+		emailIds?: unknown;
+		threadIds?: unknown;
+		action?: unknown;
+	} | null;
+	const action = body?.action;
+	if (typeof action !== "string" || !(BULK_ACTIONS as readonly string[]).includes(action)) {
+		return c.json({ error: "Ação inválida." }, 400);
+	}
+	const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0) : []);
+	const emailIds = [...new Set(strings(body?.emailIds))];
+	const threadIds = [...new Set(strings(body?.threadIds))];
+	if (emailIds.length + threadIds.length === 0) return c.json({ error: "Nenhum e-mail selecionado." }, 400);
+	if (emailIds.length + threadIds.length > BULK_MAX_ITEMS) {
+		return c.json({ error: `Selecione no máximo ${BULK_MAX_ITEMS} conversas por vez.` }, 400);
+	}
+
+	const result = await c.var.mailboxStub.bulkUpdateEmails(emailIds, threadIds, action as (typeof BULK_ACTIONS)[number]);
+	if (result === false) return c.json({ error: "Pasta não encontrada." }, 400);
+	if (result.attachments.length > 0) {
+		await c.env.BUCKET.delete(result.attachments.map((att) => `attachments/${att.email_id}/${att.id}/${att.filename}`));
+	}
+	return c.json({ affected: result.affected });
+});
+
 app.post("/api/v1/mailboxes/:mailboxId/emails/:id/move", async (c: AppContext) => {
 	const { folderId } = (await c.req.json()) as { folderId: string };
 	const success = await c.var.mailboxStub.moveEmail(c.req.param("id")!, folderId);

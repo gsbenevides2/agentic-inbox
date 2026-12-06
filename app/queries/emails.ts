@@ -216,6 +216,27 @@ export function useDeleteEmail() {
 	});
 }
 
+export type BulkEmailAction = "read" | "unread" | "trash" | "delete";
+
+/** Ação em lote sobre e-mails e/ou conversas selecionadas. */
+export function useBulkEmailAction() {
+	const invalidate = useInvalidateEmailData();
+	return useMutation({
+		mutationFn: ({
+			mailboxId,
+			emailIds,
+			threadIds = [],
+			action,
+		}: {
+			mailboxId: string;
+			emailIds: string[];
+			threadIds?: string[];
+			action: BulkEmailAction;
+		}) => api.bulkEmailAction(mailboxId, { emailIds, threadIds, action }),
+		onSuccess: (_data, { mailboxId }) => invalidate(mailboxId),
+	});
+}
+
 export function useMoveEmail() {
 	const invalidate = useInvalidateEmailData();
 	return useMutation({
