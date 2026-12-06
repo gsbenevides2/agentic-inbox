@@ -27,6 +27,7 @@ export const queryKeys = {
 	},
 	config: ["config"] as const,
 	appSettings: ["app-settings"] as const,
+	gmail: (mailboxId: string) => ["gmail", mailboxId] as const,
 	ai: {
 		settings: ["ai", "settings"] as const,
 		models: ["ai", "models"] as const,

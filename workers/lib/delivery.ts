@@ -4,7 +4,8 @@
  * 1. Cria o registro de rastreamento (status "pending").
  * 2. Injeta o pixel de abertura no HTML enviado (a cópia salva em "Enviados"
  *    não recebe o pixel, para que abrir o próprio e-mail não conte como abertura).
- * 3. Chama o Cloudflare Email Service e grava o resultado ("sent" ou "failed").
+ * 3. Chama o Cloudflare Email Service (ou a API do Gmail, se a caixa tiver Gmail
+ *    conectado) e grava o resultado ("sent" ou "failed").
  *
  * Observação: o Email Service não aceita o header `Disposition-Notification-To`
  * (lista de headers permitidos), então recibos de leitura MDN não são possíveis.
@@ -13,6 +14,7 @@
 import { sendEmail, type SendEmailParams } from "../email-sender";
 import type { Env } from "../types";
 import { getMailboxStub } from "./email-helpers";
+import { getGmailConfig, isGmailConnected, sendViaGmail } from "./gmail";
 import { notifyMailbox } from "./gotify";
 
 const SEND_ERROR_MESSAGES: Record<string, string> = {
@@ -120,7 +122,11 @@ export async function deliverStoredEmail(
 			: opts.email.html;
 
 	try {
-		const result = await sendEmail(env.EMAIL, { ...opts.email, html });
+		const gmailCfg = await getGmailConfig(env, opts.mailboxId);
+		// Caixa com Gmail conectado: o envio sai pela API do Gmail, não pelo Cloudflare Email.
+		const result = isGmailConnected(gmailCfg)
+			? await sendViaGmail(env, opts.mailboxId, { ...opts.email, html, messageId: opts.outgoingMessageId })
+			: await sendEmail(env.EMAIL, { ...opts.email, html });
 		await stub.setDeliveryResult(opts.emailId, {
 			status: "sent",
 			providerMessageId: result.messageId || null,

@@ -98,7 +98,7 @@ export function useThreadReplies(
  * email mutation. Search results use their own key (`["search", …]`), so they
  * must be listed here too or they keep showing stale read/unread state.
  */
-function invalidateMailboxEmailData(qc: ReturnType<typeof useQueryClient>, mailboxId: string) {
+export function invalidateMailboxEmailData(qc: ReturnType<typeof useQueryClient>, mailboxId: string) {
 	qc.invalidateQueries({ queryKey: ["emails", mailboxId] });
 	qc.invalidateQueries({ queryKey: ["search", mailboxId] });
 	qc.invalidateQueries({ queryKey: queryKeys.folders.list(mailboxId) });

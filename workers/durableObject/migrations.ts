@@ -219,4 +219,21 @@ export const mailboxMigrations: Migration[] = [
             CREATE INDEX IF NOT EXISTS idx_ai_usage_created ON ai_usage(created_at);
         `,
 	},
+	{
+		// Alterações locais ainda não enviadas ao Gmail (sincronização de duas mãos).
+		// Uma linha por e-mail; campos nulos = sem mudança. `version` evita apagar
+		// uma alteração feita enquanto a anterior estava sendo enviada.
+		name: "11_add_gmail_pending",
+		sql: `
+            CREATE TABLE IF NOT EXISTS gmail_pending (
+                email_id TEXT PRIMARY KEY,
+                gmail_id TEXT NOT NULL,
+                read INTEGER,
+                starred INTEGER,
+                folder TEXT,
+                deleted INTEGER NOT NULL DEFAULT 0,
+                version INTEGER NOT NULL DEFAULT 1
+            );
+        `,
+	},
 ];

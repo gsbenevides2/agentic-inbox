@@ -528,11 +528,19 @@ export class MailboxDO extends DurableObject<Env> {
 			.set(data)
 			.where(eq(schema.emails.id, id))
 			.run();
+		this.queueGmail([id], { read, starred });
 
 		return this.getEmail(id);
 	}
 
 	async markThreadRead(threadId: string) {
+		this.queueGmail(
+			this.ctx.storage.sql
+				.exec<{ id: string }>(`SELECT id FROM emails WHERE thread_id = ? AND read = 0 AND id LIKE 'gm-%'`, threadId)
+				.toArray()
+				.map((r) => r.id),
+			{ read: true },
+		);
 		this.ctx.storage.sql.exec(
 			`UPDATE emails SET read = 1 WHERE thread_id = ? AND read = 0`,
 			threadId,
@@ -548,6 +556,7 @@ export class MailboxDO extends DurableObject<Env> {
 			.get();
 
 		if (!email) return null;
+		this.queueGmail([id], { deleted: true });
 
 		const emailAttachments = this.db
 			.select({
@@ -566,6 +575,132 @@ export class MailboxDO extends DurableObject<Env> {
 			.run();
 
 		return emailAttachments;
+	}
+
+	// -- Gmail ------------------------------------------------------------
+
+	/**
+	 * Quais ids do Gmail já existem aqui: importados (`gm-<id>`) ou enviados pelo
+	 * próprio app via Gmail (o id do Gmail fica em `provider_message_id`).
+	 */
+	async findKnownGmailIds(ids: string[]): Promise<string[]> {
+		if (ids.length === 0) return [];
+		const sql = this.ctx.storage.sql;
+		const marks = ids.map(() => "?").join(",");
+		const imported = sql
+			.exec<{ id: string }>(`SELECT id FROM emails WHERE id IN (${marks})`, ...ids.map((i) => `gm-${i}`))
+			.toArray()
+			.map((r) => r.id.slice(3));
+		const sentHere = sql
+			.exec<{ p: string }>(
+				`SELECT provider_message_id AS p FROM email_tracking WHERE provider_message_id IN (${marks})`,
+				...ids,
+			)
+			.toArray()
+			.map((r) => r.p);
+		// Apagados aqui e ainda não enviados ao Gmail: não podem ser reimportados.
+		const pending = sql
+			.exec<{ g: string }>(`SELECT gmail_id AS g FROM gmail_pending WHERE gmail_id IN (${marks})`, ...ids)
+			.toArray()
+			.map((r) => r.g);
+		return [...new Set([...imported, ...sentHere, ...pending])];
+	}
+
+	/** Registra (ou mescla) uma alteração local de e-mail do Gmail para envio posterior. */
+	private queueGmail(
+		ids: string[],
+		patch: { read?: boolean; starred?: boolean; folder?: string; deleted?: boolean },
+	) {
+		const sql = this.ctx.storage.sql;
+		const bit = (v: boolean | undefined) => (v === undefined ? null : v ? 1 : 0);
+		for (const id of ids) {
+			if (!id.startsWith("gm-")) continue;
+			sql.exec(
+				`INSERT INTO gmail_pending (email_id, gmail_id, read, starred, folder, deleted, version)
+				 VALUES (?, ?, ?, ?, ?, ?, 1)
+				 ON CONFLICT(email_id) DO UPDATE SET
+				   read = COALESCE(excluded.read, read),
+				   starred = COALESCE(excluded.starred, starred),
+				   folder = COALESCE(excluded.folder, folder),
+				   deleted = MAX(deleted, excluded.deleted),
+				   version = version + 1`,
+				id,
+				id.slice(3),
+				bit(patch.read),
+				bit(patch.starred),
+				patch.folder ?? null,
+				patch.deleted ? 1 : 0,
+			);
+		}
+	}
+
+	async getGmailPending(limit: number) {
+		return this.ctx.storage.sql
+			.exec<{ email_id: string; gmail_id: string; read: number | null; starred: number | null; folder: string | null; deleted: number; version: number }>(
+				`SELECT * FROM gmail_pending ORDER BY rowid LIMIT ?`,
+				limit,
+			)
+			.toArray();
+	}
+
+	async countGmailPending(): Promise<number> {
+		return Number(this.ctx.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM gmail_pending`).one().n);
+	}
+
+	/** Remove a pendência só se não mudou desde que foi lida (`version`). */
+	async clearGmailPending(emailId: string, version: number) {
+		this.ctx.storage.sql.exec(`DELETE FROM gmail_pending WHERE email_id = ? AND version = ?`, emailId, version);
+	}
+
+	async clearAllGmailPending() {
+		this.ctx.storage.sql.exec(`DELETE FROM gmail_pending`);
+	}
+
+	/**
+	 * Aplica mudanças vindas do Gmail em e-mails já importados. Não registra
+	 * pendências (evita eco) e ignora e-mails com alteração local pendente: a
+	 * versão local vence e será enviada ao Gmail.
+	 */
+	async applyGmailChanges(
+		changes: { gmailId: string; deleted: boolean; read?: boolean; starred?: boolean; folder?: string | null }[],
+	): Promise<{ applied: number; attachments: { id: string; email_id: string; filename: string }[] }> {
+		const sql = this.ctx.storage.sql;
+		let applied = 0;
+		const attachments: { id: string; email_id: string; filename: string }[] = [];
+		const folderExists = (f: string) => sql.exec(`SELECT 1 FROM folders WHERE id = ?`, f).toArray().length > 0;
+
+		for (const ch of changes) {
+			const id = `gm-${ch.gmailId}`;
+			if (sql.exec(`SELECT 1 FROM gmail_pending WHERE email_id = ?`, id).toArray().length > 0) continue;
+			const row = sql.exec<{ folder_id: string; read: number; starred: number }>(`SELECT folder_id, read, starred FROM emails WHERE id = ?`, id).toArray()[0];
+			if (!row) continue;
+
+			if (ch.deleted) {
+				attachments.push(
+					...sql.exec<{ id: string; email_id: string; filename: string }>(`SELECT id, email_id, filename FROM attachments WHERE email_id = ?`, id).toArray(),
+				);
+				sql.exec(`DELETE FROM email_open_events WHERE email_id = ?`, id);
+				sql.exec(`DELETE FROM email_tracking WHERE email_id = ?`, id);
+				sql.exec(`DELETE FROM emails WHERE id = ?`, id);
+				applied++;
+				continue;
+			}
+
+			const sets: string[] = [];
+			const vals: (string | number)[] = [];
+			if (ch.read !== undefined && (ch.read ? 1 : 0) !== row.read) { sets.push("read = ?"); vals.push(ch.read ? 1 : 0); }
+			if (ch.starred !== undefined && (ch.starred ? 1 : 0) !== row.starred) { sets.push("starred = ?"); vals.push(ch.starred ? 1 : 0); }
+			if (ch.folder && ch.folder !== row.folder_id && folderExists(ch.folder)) {
+				// "Arquivado" no Gmail só tira da Entrada/Lixeira/Spam; pastas próprias e Enviados ficam.
+				const moves = ch.folder !== Folders.ARCHIVE || [Folders.INBOX, Folders.TRASH, Folders.SPAM].includes(row.folder_id as never);
+				if (moves) { sets.push("folder_id = ?"); vals.push(ch.folder); }
+			}
+			if (sets.length > 0) {
+				sql.exec(`UPDATE emails SET ${sets.join(", ")} WHERE id = ?`, ...vals, id);
+				applied++;
+			}
+		}
+		return { applied, attachments };
 	}
 
 	// -- Consumo do assistente de IA --------------------------------------
@@ -639,6 +774,18 @@ export class MailboxDO extends DurableObject<Env> {
 		}
 		if (scopeParts.length === 0) return { affected: 0, attachments: [] };
 		const scope = scopeParts.join(" OR ");
+
+		// E-mails do Gmail afetados: a mudança também precisa chegar lá.
+		const gmailIds = sqlStore
+			.exec<{ id: string }>(`SELECT id FROM emails WHERE (${scope}) AND id LIKE 'gm-%'`, ...params)
+			.toArray()
+			.map((r) => r.id);
+		if (gmailIds.length > 0) {
+			this.queueGmail(
+				gmailIds,
+				action === "read" ? { read: true } : action === "unread" ? { read: false } : action === "trash" ? { folder: Folders.TRASH } : { deleted: true },
+			);
+		}
 
 		const affected = Number(
 			sqlStore.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM emails WHERE ${scope}`, ...params).one().n,
@@ -755,6 +902,7 @@ export class MailboxDO extends DurableObject<Env> {
 			.set({ folder_id: folderId })
 			.where(eq(schema.emails.id, id))
 			.run();
+		this.queueGmail([id], { folder: folderId });
 
 		return true;
 	}

@@ -16,6 +16,7 @@ export default [
 		route("email/:emailId", "routes/email-redirect.tsx"),
 		route("settings", "routes/settings.tsx"),
 		route("settings/ai", "routes/settings-ai.tsx"),
+		route("settings/gmail", "routes/settings-gmail.tsx"),
 		route("search", "routes/search-results.tsx"),
 	]),
 	route("*", "routes/not-found.tsx"),
