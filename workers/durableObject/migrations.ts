@@ -203,4 +203,20 @@ export const mailboxMigrations: Migration[] = [
             CREATE INDEX IF NOT EXISTS idx_open_events_email ON email_open_events(email_id);
         `,
 	},
+	{
+		// Consumo do assistente de IA (tokens e custo por requisição ao OpenRouter).
+		name: "10_add_ai_usage",
+		sql: `
+            CREATE TABLE IF NOT EXISTS ai_usage (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                model TEXT NOT NULL,
+                prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                completion_tokens INTEGER NOT NULL DEFAULT 0,
+                cost_usd REAL NOT NULL DEFAULT 0
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_ai_usage_created ON ai_usage(created_at);
+        `,
+	},
 ];

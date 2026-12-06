@@ -568,6 +568,52 @@ export class MailboxDO extends DurableObject<Env> {
 		return emailAttachments;
 	}
 
+	// -- Consumo do assistente de IA --------------------------------------
+
+	async recordAiUsage(row: { model: string; promptTokens: number; completionTokens: number; costUsd: number }) {
+		this.ctx.storage.sql.exec(
+			`INSERT INTO ai_usage (created_at, model, prompt_tokens, completion_tokens, cost_usd) VALUES (?, ?, ?, ?, ?)`,
+			new Date().toISOString(),
+			row.model,
+			Math.max(0, Math.round(row.promptTokens)),
+			Math.max(0, Math.round(row.completionTokens)),
+			Math.max(0, row.costUsd),
+		);
+	}
+
+	/** Totais, quebra por modelo e por dia e as últimas requisições desde `since` (ISO). */
+	async getAiUsage(since: string) {
+		const sql = this.ctx.storage.sql;
+		const agg = `COUNT(*) AS requests, COALESCE(SUM(prompt_tokens),0) AS promptTokens,
+			COALESCE(SUM(completion_tokens),0) AS completionTokens, COALESCE(SUM(cost_usd),0) AS costUsd`;
+		type Agg = { requests: number; promptTokens: number; completionTokens: number; costUsd: number };
+		const withTotal = <T extends Agg>(r: T) => ({ ...r, totalTokens: r.promptTokens + r.completionTokens });
+
+		const totals = withTotal(sql.exec<Agg>(`SELECT ${agg} FROM ai_usage WHERE created_at >= ?`, since).one());
+		const byModel = sql
+			.exec<Agg & { model: string }>(
+				`SELECT model, ${agg} FROM ai_usage WHERE created_at >= ? GROUP BY model ORDER BY costUsd DESC, requests DESC`,
+				since,
+			)
+			.toArray()
+			.map(withTotal);
+		const byDay = sql
+			.exec<Agg & { day: string }>(
+				`SELECT substr(created_at, 1, 10) AS day, ${agg} FROM ai_usage WHERE created_at >= ? GROUP BY day ORDER BY day`,
+				since,
+			)
+			.toArray()
+			.map(withTotal);
+		const recent = sql
+			.exec<{ id: number; createdAt: string; model: string; promptTokens: number; completionTokens: number; costUsd: number }>(
+				`SELECT id, created_at AS createdAt, model, prompt_tokens AS promptTokens,
+					completion_tokens AS completionTokens, cost_usd AS costUsd
+				 FROM ai_usage ORDER BY id DESC LIMIT 25`,
+			)
+			.toArray();
+		return { totals, byModel, byDay, recent };
+	}
+
 	/**
 	 * Ação em lote sobre conversas selecionadas. Cada item selecionado é um
 	 * e-mail (`emailIds`) ou uma conversa inteira (`threadIds`), e a ação vale

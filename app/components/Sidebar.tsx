@@ -27,6 +27,8 @@ import Modal from "~/components/ui/Modal";
 import { useCreateFolder, useFolders } from "~/queries/folders";
 import { useMailbox } from "~/queries/mailboxes";
 import { useUIStore } from "~/hooks/useUIStore";
+import { useAssistantStore } from "~/hooks/useAssistantStore";
+import { SparkleIcon } from "@phosphor-icons/react";
 
 const FOLDER_ICONS: Record<string, React.ReactNode> = {
 	[Folders.INBOX]: <TrayIcon size={18} />,
@@ -102,6 +104,8 @@ function NavItem({ to, icon, label, count, onClick, end }: NavItemProps) {
 export default function Sidebar() {
 	const { mailboxId } = useParams<{ mailboxId: string }>();
 	const navigate = useNavigate();
+	const assistantOpen = useAssistantStore((s) => s.open);
+	const toggleAssistant = useAssistantStore((s) => s.toggleOpen);
 	const { data: folders = [] } = useFolders(mailboxId);
 	const createFolderMutation = useCreateFolder();
 	const { startCompose, closeSidebar } = useUIStore();
@@ -235,6 +239,17 @@ export default function Sidebar() {
 			</nav>
 
 			<div className="border-t border-kumo-line px-3 py-3">
+				<button
+					type="button"
+					onClick={toggleAssistant}
+					aria-pressed={assistantOpen}
+					className={`mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13.5px] transition-colors ${
+						assistantOpen ? "bg-kumo-brand/15 text-kumo-brand" : "text-kumo-strong hover:bg-kumo-tint hover:text-kumo-default"
+					}`}
+				>
+					<SparkleIcon size={18} weight={assistantOpen ? "fill" : "regular"} />
+					Assistente de IA
+				</button>
 				<NavItem
 					to={`${base}/settings`}
 					icon={<GearSixIcon size={18} />}

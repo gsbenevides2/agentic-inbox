@@ -1,0 +1,236 @@
+// Copyright (c) 2026 Cloudflare, Inc.
+// Licensed under the Apache 2.0 license found in the LICENSE file or at:
+//     https://opensource.org/licenses/Apache-2.0
+
+import {
+	ArrowCounterClockwiseIcon,
+	ArrowsInSimpleIcon,
+	ArrowsLeftRightIcon,
+	ArrowsOutSimpleIcon,
+	CheckIcon,
+	PaperPlaneRightIcon,
+	SparkleIcon,
+	XIcon,
+} from "@phosphor-icons/react";
+import { useMutation } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useParams } from "react-router";
+import DraftCard from "~/components/assistant/DraftCard";
+import {
+	type AssistantItem,
+	type AssistantPlacement,
+	type AssistantSide,
+	useAssistantStore,
+} from "~/hooks/useAssistantStore";
+import api from "~/services/api";
+
+const SUGGESTIONS = [
+	"Faça um resumo da minha caixa: o que está pendente?",
+	"Quais e-mails não lidos chegaram nos últimos 7 dias?",
+	"Procure os e-mails com anexo e me diga do que se tratam.",
+];
+
+function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+	return (
+		<button
+			type="button"
+			aria-label={label}
+			title={label}
+			onClick={onClick}
+			className="rounded-md p-1.5 text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default"
+		>
+			{children}
+		</button>
+	);
+}
+
+function MessageItem({ item, mailboxId }: { item: AssistantItem; mailboxId: string }) {
+	if (item.role === "user") {
+		return (
+			<div className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-kumo-brand px-3 py-2 text-[13.5px] text-white">
+				{item.text}
+			</div>
+		);
+	}
+	if (item.role === "error") {
+		return (
+			<div className="rounded-xl bg-kumo-danger/10 px-3 py-2 text-[12.5px] text-kumo-danger ring-1 ring-kumo-danger/30">
+				{item.text}
+			</div>
+		);
+	}
+	return (
+		<div className="space-y-2">
+			{item.trace && item.trace.length > 0 && (
+				<div className="flex flex-wrap gap-1">
+					{item.trace.map((label, i) => (
+						<span
+							key={i}
+							className="inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 py-0.5 text-[11px] text-kumo-subtle"
+						>
+							<CheckIcon size={10} weight="bold" />
+							{label}
+						</span>
+					))}
+				</div>
+			)}
+			{item.text && (
+				<div className="max-w-[92%] whitespace-pre-wrap rounded-2xl rounded-bl-md bg-kumo-fill px-3 py-2 text-[13.5px] leading-relaxed text-kumo-default">
+					{item.text}
+				</div>
+			)}
+			{item.drafts?.map((id) => (
+				<DraftCard key={id} mailboxId={mailboxId} draftId={id} />
+			))}
+		</div>
+	);
+}
+
+/**
+ * Chat com o assistente de IA. Pode ficar flutuando no canto ou acoplado à
+ * esquerda ou à direita da tela. `placement` e `side` vêm do store.
+ */
+export default function AssistantPanel({ placement, side }: { placement: AssistantPlacement; side: AssistantSide }) {
+	const { mailboxId } = useParams<{ mailboxId: string }>();
+	const conversation = useAssistantStore((s) => (mailboxId ? s.conversations[mailboxId] : undefined));
+	const items = conversation?.items ?? [];
+	const { setOpen, setSide, setPlacement, addUser, finishTurn, addError, clear } = useAssistantStore();
+	const [input, setInput] = useState("");
+	const scrollRef = useRef<HTMLDivElement>(null);
+
+	const chat = useMutation({
+		mutationFn: (text: string) =>
+			api.assistantChat(mailboxId!, {
+				messages: useAssistantStore.getState().conversations[mailboxId!]?.history ?? [],
+				userMessage: text,
+			}),
+		onMutate: (text) => addUser(mailboxId!, text),
+		onSuccess: (turn) => finishTurn(mailboxId!, turn),
+		onError: (err) => addError(mailboxId!, err instanceof Error ? err.message : "Não foi possível obter a resposta."),
+	});
+
+	useEffect(() => {
+		const el = scrollRef.current;
+		if (el) el.scrollTop = el.scrollHeight;
+	}, [items.length, chat.isPending]);
+
+	if (!mailboxId) return null;
+
+	const send = (text: string) => {
+		const t = text.trim();
+		if (!t || chat.isPending) return;
+		setInput("");
+		chat.mutate(t);
+	};
+
+	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+		if (e.key === "Enter" && !e.shiftKey) {
+			e.preventDefault();
+			send(input);
+		}
+	};
+
+	// Mobile: sempre tela cheia. No desktop: flutuante no canto ou acoplado à lateral.
+	const frame =
+		placement === "float"
+			? `fixed inset-0 z-50 md:inset-auto md:bottom-4 md:h-[min(680px,calc(100dvh-2rem))] md:w-[400px] md:rounded-2xl md:shadow-2xl md:shadow-black/50 md:ring-1 md:ring-kumo-line ${
+					side === "left" ? "md:left-4" : "md:right-4"
+				}`
+			: `fixed inset-0 z-50 md:static md:z-auto md:h-dvh md:w-[380px] md:shrink-0 ${
+					side === "left" ? "md:border-r" : "md:order-last md:border-l"
+				} md:border-kumo-line`;
+
+	return (
+		<aside
+			aria-label="Assistente de IA"
+			className={`${frame} flex flex-col overflow-hidden bg-kumo-elevated text-kumo-default`}
+		>
+			<header className="flex h-14 shrink-0 items-center gap-2 border-b border-kumo-line px-3">
+				<SparkleIcon size={18} weight="fill" className="shrink-0 text-kumo-brand" />
+				<div className="min-w-0 flex-1">
+					<div className="truncate text-[14px] font-semibold">Assistente</div>
+					<div className="truncate text-[11px] text-kumo-subtle">{mailboxId}</div>
+				</div>
+				<IconButton
+					label={side === "left" ? "Mover para a direita" : "Mover para a esquerda"}
+					onClick={() => setSide(side === "left" ? "right" : "left")}
+				>
+					<ArrowsLeftRightIcon size={16} />
+				</IconButton>
+				<IconButton
+					label={placement === "float" ? "Acoplar à lateral" : "Deixar flutuando"}
+					onClick={() => setPlacement(placement === "float" ? "dock" : "float")}
+				>
+					{placement === "float" ? <ArrowsInSimpleIcon size={16} /> : <ArrowsOutSimpleIcon size={16} />}
+				</IconButton>
+				<IconButton label="Nova conversa" onClick={() => clear(mailboxId)}>
+					<ArrowCounterClockwiseIcon size={16} />
+				</IconButton>
+				<IconButton label="Fechar assistente" onClick={() => setOpen(false)}>
+					<XIcon size={16} />
+				</IconButton>
+			</header>
+
+			<div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+				{items.length === 0 ? (
+					<div className="space-y-3">
+						<p className="text-[13px] leading-relaxed text-kumo-subtle">
+							Pergunte sobre a caixa, peça para buscar e-mails, ler algum deles ou escrever um rascunho. Você sempre revisa antes de enviar.
+						</p>
+						<div className="flex flex-col gap-1.5">
+							{SUGGESTIONS.map((s) => (
+								<button
+									key={s}
+									type="button"
+									onClick={() => send(s)}
+									className="rounded-lg px-3 py-2 text-left text-[12.5px] text-kumo-strong ring-1 ring-kumo-line transition-colors hover:bg-kumo-tint"
+								>
+									{s}
+								</button>
+							))}
+						</div>
+					</div>
+				) : (
+					items.map((item) => <MessageItem key={item.id} item={item} mailboxId={mailboxId} />)
+				)}
+				{chat.isPending && (
+					<div className="flex items-center gap-1.5 text-[12.5px] text-kumo-subtle" role="status">
+						<span className="inline-flex gap-0.5">
+							<span className="h-1.5 w-1.5 animate-bounce rounded-full bg-kumo-subtle [animation-delay:-0.3s]" />
+							<span className="h-1.5 w-1.5 animate-bounce rounded-full bg-kumo-subtle [animation-delay:-0.15s]" />
+							<span className="h-1.5 w-1.5 animate-bounce rounded-full bg-kumo-subtle" />
+						</span>
+						Pensando e consultando a caixa…
+					</div>
+				)}
+			</div>
+
+			<form
+				className="flex shrink-0 items-end gap-2 border-t border-kumo-line p-3"
+				onSubmit={(e) => {
+					e.preventDefault();
+					send(input);
+				}}
+			>
+				<textarea
+					value={input}
+					onChange={(e) => setInput(e.target.value)}
+					onKeyDown={onKeyDown}
+					rows={2}
+					maxLength={4000}
+					placeholder="Peça algo sobre seus e-mails…"
+					aria-label="Mensagem para o assistente"
+					className="min-h-[40px] flex-1 resize-none rounded-xl bg-kumo-control px-3 py-2 text-[13.5px] text-kumo-default ring-1 ring-kumo-line placeholder:text-kumo-inactive focus:outline-none focus:ring-2 focus:ring-kumo-brand/60"
+				/>
+				<button
+					type="submit"
+					disabled={!input.trim() || chat.isPending}
+					aria-label="Enviar mensagem"
+					className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-kumo-brand text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+				>
+					<PaperPlaneRightIcon size={16} weight="bold" />
+				</button>
+			</form>
+		</aside>
+	);
+}

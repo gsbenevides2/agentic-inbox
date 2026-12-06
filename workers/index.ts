@@ -7,6 +7,10 @@ import { cors } from "hono/cors";
 import PostalMime from "postal-mime";
 import { z } from "zod";
 import type { StoredAttachment } from "./lib/attachments";
+import { AssistantNotConfiguredError, runAssistantTurn } from "./lib/assistant";
+import { getAiSettings, saveAiSettings, toView } from "./lib/ai-settings";
+import { describeOpenRouterError, getKeyInfo, listModels, resolveFx } from "./lib/openrouter";
+import type { AiModelInfo, AiUsageSummary } from "../shared/ai";
 import { listMailboxes, stripHtmlToText } from "./lib/email-helpers";
 import { notifyMailbox, sendGotify } from "./lib/gotify";
 import { getAppSettings, saveAppSettings } from "./lib/settings";
@@ -250,6 +254,106 @@ app.delete("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 	if (attachments === null) return c.json({ error: "E-mail não encontrado." }, 404);
 	if (attachments.length > 0) await c.env.BUCKET.delete(attachments.map((att: any) => `attachments/${id}/${att.id}/${att.filename}`));
 	return c.body(null, 204);
+});
+
+// -- Assistente de IA ------------------------------------------------
+
+const AssistantBody = z.object({
+	messages: z.array(z.any()).max(200),
+	userMessage: z.string().trim().min(1).max(4000),
+});
+
+app.post("/api/v1/mailboxes/:mailboxId/assistant", async (c: AppContext) => {
+	const parsed = AssistantBody.safeParse(await c.req.json().catch(() => null));
+	if (!parsed.success) return c.json({ error: "Mensagem inválida." }, 400);
+	const mailboxId = decodeURIComponent(c.req.param("mailboxId") ?? "");
+	try {
+		const turn = await runAssistantTurn(c.env, mailboxId, parsed.data.messages, parsed.data.userMessage);
+		return c.json(turn);
+	} catch (err) {
+		if (err instanceof AssistantNotConfiguredError) return c.json({ error: err.message }, 503);
+		console.error("Falha no assistente (OpenRouter):", err);
+		const { status, message } = describeOpenRouterError(err);
+		// 401/402/429 do provedor viram erros claros; o resto vira 502.
+		return c.json({ error: message }, ([401, 402, 429].includes(status) ? status : 502) as 401 | 402 | 429 | 502);
+	}
+});
+
+// -- IA: configurações, modelos, chave e consumo (OpenRouter) ----------
+
+app.get("/api/v1/ai/settings", async (c) => c.json(toView(await getAiSettings(c.env))));
+
+app.put("/api/v1/ai/settings", async (c) => {
+	const body = (await c.req.json().catch(() => null)) as {
+		apiKey?: unknown;
+		model?: unknown;
+		usdBrlManual?: unknown;
+	} | null;
+	if (!body || typeof body !== "object") return c.json({ error: "Configurações inválidas." }, 400);
+	const current = await getAiSettings(c.env);
+	const next = { ...current };
+
+	if (body.apiKey !== undefined) {
+		if (typeof body.apiKey !== "string") return c.json({ error: "Chave inválida." }, 400);
+		const key = body.apiKey.trim();
+		if (key && !/^[\x21-\x7e]{10,300}$/.test(key)) return c.json({ error: "A chave do OpenRouter parece inválida." }, 400);
+		next.apiKey = key;
+	}
+	if (body.model !== undefined) {
+		if (typeof body.model !== "string" || !/^[\w.\-:/]{1,200}$/.test(body.model.trim())) {
+			return c.json({ error: "Modelo inválido." }, 400);
+		}
+		next.model = body.model.trim();
+	}
+	if (body.usdBrlManual !== undefined) {
+		const n = Number(body.usdBrlManual);
+		if (!Number.isFinite(n) || n < 0 || n >= 1000) return c.json({ error: "Cotação inválida." }, 400);
+		next.usdBrlManual = n;
+	}
+	return c.json(toView(await saveAiSettings(c.env, next)));
+});
+
+let modelsCache: { at: number; models: AiModelInfo[] } | null = null;
+
+app.get("/api/v1/ai/models", async (c) => {
+	if (!modelsCache || Date.now() - modelsCache.at > 10 * 60 * 1000) {
+		try {
+			modelsCache = { at: Date.now(), models: await listModels(c.env) };
+		} catch (err) {
+			if (modelsCache) return c.json(modelsCache.models);
+			const { message } = describeOpenRouterError(err);
+			return c.json({ error: message }, 502);
+		}
+	}
+	return c.json(modelsCache.models);
+});
+
+/** Saldo e gasto da chave, direto do OpenRouter. */
+app.get("/api/v1/ai/key", async (c) => {
+	const { apiKey } = await getAiSettings(c.env);
+	if (!apiKey) return c.json({ error: "Nenhuma chave configurada." }, 404);
+	try {
+		return c.json(await getKeyInfo(c.env, apiKey));
+	} catch (err) {
+		const { status, message } = describeOpenRouterError(err);
+		return c.json({ error: message }, (status === 401 ? 401 : 502) as 401 | 502);
+	}
+});
+
+/** Consumo registrado desta caixa nos últimos `days` dias. */
+app.get("/api/v1/mailboxes/:mailboxId/ai/usage", async (c: AppContext) => {
+	const days = Math.min(Math.max(Math.round(Number(c.req.query("days"))) || 30, 1), 365);
+	// Janela em dias corridos, incluindo hoje (UTC, como o agrupamento por dia).
+	const since = new Date();
+	since.setUTCHours(0, 0, 0, 0);
+	since.setUTCDate(since.getUTCDate() - (days - 1));
+	const [usage, settings] = await Promise.all([
+		c.var.mailboxStub.getAiUsage(since.toISOString()),
+		getAiSettings(c.env),
+	]);
+	const fx = await resolveFx(settings.usdBrlManual);
+	const summary: AiUsageSummary = { days, since: since.toISOString(), ...usage, fx };
+	return c.json(summary);
 });
 
 const BULK_ACTIONS = ["read", "unread", "trash", "delete"] as const;

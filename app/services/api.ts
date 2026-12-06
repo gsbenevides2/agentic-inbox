@@ -2,6 +2,13 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
+import type {
+	AiKeyInfo,
+	AiModelInfo,
+	AiSettingsUpdate,
+	AiSettingsView,
+	AiUsageSummary,
+} from "shared/ai";
 import type { AppSettings, Email, EmailTracking, Folder, Mailbox } from "~/types";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -73,6 +80,14 @@ function get<T>(url: string, opts?: { params?: Record<string, string>; responseT
 		signal: opts?.signal,
 		...(opts?.responseType === "blob" ? { headers: { Accept: "*/*" } } : {}),
 	});
+}
+
+/** Resposta de um turno do assistente de IA. `messages` é o histórico a ser devolvido no próximo turno. */
+export interface AssistantTurnResponse {
+	messages: unknown[];
+	reply: string;
+	trace: { label: string }[];
+	drafts: string[];
 }
 
 function post<T>(url: string, body?: unknown, opts?: { signal?: AbortSignal; timeoutMs?: number }) {
@@ -148,6 +163,15 @@ const api = {
 		put<Email>(`/api/v1/mailboxes/${mailboxId}/emails/${id}`, data),
 	deleteEmail: (mailboxId: string, id: string) =>
 		del<void>(`/api/v1/mailboxes/${mailboxId}/emails/${id}`),
+	// IA (OpenRouter)
+	getAiSettings: () => get<AiSettingsView>("/api/v1/ai/settings"),
+	updateAiSettings: (update: AiSettingsUpdate) => put<AiSettingsView>("/api/v1/ai/settings", update),
+	getAiModels: () => get<AiModelInfo[]>("/api/v1/ai/models"),
+	getAiKeyInfo: () => get<AiKeyInfo>("/api/v1/ai/key"),
+	getAiUsage: (mailboxId: string, days: number) =>
+		get<AiUsageSummary>(`/api/v1/mailboxes/${mailboxId}/ai/usage?days=${days}`),
+	assistantChat: (mailboxId: string, body: { messages: unknown[]; userMessage: string }) =>
+		post<AssistantTurnResponse>(`/api/v1/mailboxes/${mailboxId}/assistant`, body, { timeoutMs: 180_000 }),
 	bulkEmailAction: (
 		mailboxId: string,
 		body: { emailIds: string[]; threadIds: string[]; action: "read" | "unread" | "trash" | "delete" },
