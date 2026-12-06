@@ -14,7 +14,12 @@ import type { AiModelInfo, AiUsageSummary } from "../shared/ai";
 import {
 	GmailError,
 	consumeOAuthState,
+	credentialsFor,
+	deleteGmailConfig,
 	exchangeCode,
+	getGmailClient,
+	saveGmailClient,
+	toGmailClientView,
 	fetchGmailProfileFull,
 	flushGmailOps,
 	getGmailConfig,
@@ -171,6 +176,29 @@ app.get("/api/v1/mailboxes", async (c) => {
 	return c.json(allMailboxes.map((m) => ({ ...m, name: m.id })));
 });
 
+/** Grava a caixa (configurações no R2 e pastas no Durable Object). Null se já existe. */
+async function createMailboxRecord(
+	env: Env,
+	email: string,
+	name: string,
+	settings?: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+	const key = `mailboxes/${email}.json`;
+	if (await env.BUCKET.head(key)) return null;
+	const finalSettings = {
+		fromName: name,
+		forwarding: { enabled: false, email: "" },
+		signature: { enabled: false, text: "" },
+		autoReply: { enabled: false, subject: "", message: "" },
+		notifications: { ...DEFAULT_NOTIFICATION_SETTINGS },
+		tracking: { ...DEFAULT_TRACKING_SETTINGS },
+		...settings,
+	};
+	await env.BUCKET.put(key, JSON.stringify(finalSettings));
+	await env.MAILBOX.get(env.MAILBOX.idFromName(email)).getFolders();
+	return finalSettings;
+}
+
 app.post("/api/v1/mailboxes", async (c) => {
 	const { name, settings, email: rawEmail } = CreateMailboxBody.parse(await c.req.json());
 	const email = rawEmail.toLowerCase();
@@ -178,21 +206,9 @@ app.post("/api/v1/mailboxes", async (c) => {
 	if (allowedAddresses.length > 0 && !allowedAddresses.map((a) => a.toLowerCase()).includes(email)) {
 		return c.json({ error: "A criação de caixas está restrita aos endereços configurados em EMAIL_ADDRESSES." }, 403);
 	}
-	const key = `mailboxes/${email}.json`;
-	if (await c.env.BUCKET.head(key)) return c.json({ error: "Essa caixa de e-mail já existe." }, 409);
-	const defaultSettings = {
-		fromName: name,
-		forwarding: { enabled: false, email: "" },
-		signature: { enabled: false, text: "" },
-		autoReply: { enabled: false, subject: "", message: "" },
-		notifications: { ...DEFAULT_NOTIFICATION_SETTINGS },
-		tracking: { ...DEFAULT_TRACKING_SETTINGS },
-	};
-	const finalSettings = { ...defaultSettings, ...settings };
-	await c.env.BUCKET.put(key, JSON.stringify(finalSettings));
-	const stub = c.env.MAILBOX.get(c.env.MAILBOX.idFromName(email));
-	await stub.getFolders();
-	return c.json({ id: email, email, name, settings: finalSettings }, 201);
+	const created = await createMailboxRecord(c.env, email, name, settings);
+	if (!created) return c.json({ error: "Essa caixa de e-mail já existe." }, 409);
+	return c.json({ id: email, email, name, settings: created }, 201);
 });
 
 app.get("/api/v1/mailboxes/:mailboxId", async (c) => {
@@ -215,6 +231,10 @@ app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
 	const mailboxId = c.req.param("mailboxId")!;
 	const key = `mailboxes/${mailboxId}.json`;
 	if (!(await c.env.BUCKET.head(key))) return c.json({ error: "Caixa não encontrada." }, 404);
+	// Caixa com Gmail: revoga o acesso e apaga a conexão, senão o cron continuaria sincronizando.
+	const gmailCfg = await getGmailConfig(c.env, mailboxId.toLowerCase());
+	if (gmailCfg.refreshToken) await revokeToken(c.env, gmailCfg.refreshToken);
+	await deleteGmailConfig(c.env, mailboxId.toLowerCase());
 	await c.env.BUCKET.delete(key); // TODO: also delete DO data and R2 attachment blobs
 	return c.body(null, 204);
 });
@@ -385,6 +405,9 @@ app.get("/api/v1/mailboxes/:mailboxId/ai/usage", async (c: AppContext) => {
 });
 
 // -- Gmail (API do Gmail via OAuth) --------------------------------------
+//
+// Um cliente OAuth do Google (global) serve para todas as contas. Adicionar uma
+// conta cria uma caixa nova com o endereço da conta autorizada.
 
 const originOf = (c: Context) => new URL(c.req.url).origin;
 const mailboxOf = (c: Context) => decodeURIComponent(c.req.param("mailboxId") ?? "").toLowerCase();
@@ -394,29 +417,27 @@ const gmailStub = (c: Context, mailboxId: string) => getMailboxStub(c.env, mailb
 
 async function gmailView(c: Context, mailboxId: string, cfg: Awaited<ReturnType<typeof getGmailConfig>>) {
 	const pending = isGmailConnected(cfg) ? await gmailStub(c, mailboxId).countGmailPending() : 0;
-	return toGmailView(cfg, gmailRedirectUri(originOf(c)), pending);
+	return toGmailView(cfg, pending);
 }
 
 function gmailErrorResponse(c: Context, err: unknown) {
 	if (err instanceof GmailError) {
-		return c.json({ error: err.message, reconnect: err.reconnect }, err.status as 400 | 401 | 403 | 429 | 502);
+		return c.json({ error: err.message, reconnect: err.reconnect }, err.status as 400 | 401 | 403 | 404 | 429 | 502);
 	}
 	console.error("Falha na integração com o Gmail:", err);
 	return c.json({ error: "Falha ao falar com o Gmail." }, 502);
 }
 
-app.get("/api/v1/mailboxes/:mailboxId/gmail", async (c: AppContext) => {
-	const mailboxId = mailboxOf(c);
-	return c.json(await gmailView(c, mailboxId, await getGmailConfig(c.env, mailboxId)));
+/** Credenciais do cliente OAuth (globais). */
+app.get("/api/v1/gmail/client", async (c) => {
+	return c.json(toGmailClientView(await getGmailClient(c.env), gmailRedirectUri(originOf(c))));
 });
 
-app.put("/api/v1/mailboxes/:mailboxId/gmail", async (c: AppContext) => {
+app.put("/api/v1/gmail/client", async (c) => {
 	const body = (await c.req.json().catch(() => null)) as { clientId?: unknown; clientSecret?: unknown } | null;
-	if (!body || typeof body !== "object") return c.json({ error: "Configurações inválidas." }, 400);
-	const mailboxId = mailboxOf(c);
-	const cfg = await getGmailConfig(c.env, mailboxId);
-	const next = { ...cfg };
-
+	if (!body || typeof body !== "object") return c.json({ error: "Credenciais inválidas." }, 400);
+	const current = await getGmailClient(c.env);
+	const next = { ...current };
 	if (body.clientId !== undefined) {
 		if (typeof body.clientId !== "string" || body.clientId.trim().length > 300) return c.json({ error: "Client ID inválido." }, 400);
 		next.clientId = body.clientId.trim();
@@ -425,28 +446,30 @@ app.put("/api/v1/mailboxes/:mailboxId/gmail", async (c: AppContext) => {
 		if (typeof body.clientSecret !== "string" || body.clientSecret.trim().length > 300) return c.json({ error: "Client Secret inválido." }, 400);
 		if (body.clientSecret.trim()) next.clientSecret = body.clientSecret.trim();
 	}
-	// O refresh token pertence a um cliente OAuth: trocar as credenciais desconecta a conta.
-	if (next.clientId !== cfg.clientId || next.clientSecret !== cfg.clientSecret) {
-		if (cfg.refreshToken) await revokeToken(c.env, cfg.refreshToken);
-		next.refreshToken = "";
-		next.accountEmail = "";
-		next.lastSyncAt = null;
-		next.lastError = null;
-		next.historyId = "";
-		next.canModify = false;
-		await gmailStub(c, mailboxId).clearAllGmailPending();
-	}
-	const saved = await saveGmailConfig(c.env, mailboxId, next);
-	return c.json(await gmailView(c, mailboxId, saved));
+	// Contas já adicionadas guardam a própria cópia das credenciais: continuam funcionando.
+	return c.json(toGmailClientView(await saveGmailClient(c.env, next), gmailRedirectUri(originOf(c))));
 });
 
-/** Devolve a URL de consentimento do Google; o frontend redireciona o navegador. */
+/** Adicionar conta nova: devolve a URL de consentimento; a caixa é criada no retorno. */
+app.post("/api/v1/gmail/connect", async (c) => {
+	const client = await getGmailClient(c.env);
+	if (!client.clientId || !client.clientSecret) return c.json({ error: "Salve o Client ID e o Client Secret antes de conectar." }, 400);
+	return c.json({ url: await startGmailOAuth(c.env, null, client, gmailRedirectUri(originOf(c))) });
+});
+
+app.get("/api/v1/mailboxes/:mailboxId/gmail", async (c: AppContext) => {
+	const mailboxId = mailboxOf(c);
+	return c.json(await gmailView(c, mailboxId, await getGmailConfig(c.env, mailboxId)));
+});
+
+/** Reconectar uma caixa que já é de uma conta Gmail. */
 app.post("/api/v1/mailboxes/:mailboxId/gmail/connect", async (c: AppContext) => {
 	const mailboxId = mailboxOf(c);
 	const cfg = await getGmailConfig(c.env, mailboxId);
-	if (!cfg.clientId || !cfg.clientSecret) return c.json({ error: "Salve o Client ID e o Client Secret antes de conectar." }, 400);
-	const url = await startGmailOAuth(c.env, mailboxId, cfg, gmailRedirectUri(originOf(c)));
-	return c.json({ url });
+	if (!cfg.clientId && !cfg.refreshToken) return c.json({ error: "Esta caixa não é de uma conta Gmail." }, 400);
+	const creds = await credentialsFor(c.env, cfg);
+	if (!creds.clientId || !creds.clientSecret) return c.json({ error: "Salve o Client ID e o Client Secret antes de conectar." }, 400);
+	return c.json({ url: await startGmailOAuth(c.env, mailboxId, creds, gmailRedirectUri(originOf(c))) });
 });
 
 app.post("/api/v1/mailboxes/:mailboxId/gmail/disconnect", async (c: AppContext) => {
@@ -474,41 +497,58 @@ app.post("/api/v1/mailboxes/:mailboxId/gmail/sync", async (c: AppContext) => {
 	}
 });
 
-/** Retorno do Google: troca o código pelo token e confere se a conta é a da caixa. */
+const GMAIL_ADDRESS_RE = /^[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/;
+
+/** Retorno do Google: troca o código pelo token; conta nova ganha uma caixa. */
 app.get("/api/v1/gmail/oauth/callback", async (c) => {
-	const back = (mailboxId: string | null, status: string, msg?: string) => {
-		const q = new URLSearchParams({ gmail: status });
-		if (msg) q.set("msg", msg);
-		const path = mailboxId ? `/mailbox/${encodeURIComponent(mailboxId)}/settings/gmail` : "/";
+	const fail = (reconnectOf: string | null, msg: string) => {
+		const q = new URLSearchParams({ gmail: "error", msg });
+		const path = reconnectOf ? `/mailbox/${encodeURIComponent(reconnectOf)}/settings/gmail` : "/";
 		return c.redirect(`${path}?${q}`, 302);
 	};
 
-	const state = c.req.query("state") ?? "";
-	const saved = await consumeOAuthState(c.env, state);
-	if (!saved) return back(null, "error", "Pedido de conexão inválido ou expirado. Tente conectar de novo.");
-	const { mailboxId, redirectUri } = saved;
+	const saved = await consumeOAuthState(c.env, c.req.query("state") ?? "");
+	if (!saved) return fail(null, "Pedido de conexão inválido ou expirado. Tente conectar de novo.");
+	const { mailboxId: expected, redirectUri } = saved;
 
 	const googleError = c.req.query("error");
-	if (googleError) {
-		return back(mailboxId, "error", googleError === "access_denied" ? "Você negou o acesso no Google." : `Google: ${googleError}`);
-	}
+	if (googleError) return fail(expected, googleError === "access_denied" ? "Você negou o acesso no Google." : `Google: ${googleError}`);
 	const code = c.req.query("code");
-	if (!code) return back(mailboxId, "error", "O Google não enviou o código de autorização.");
+	if (!code) return fail(expected, "O Google não enviou o código de autorização.");
 
 	try {
-		const cfg = await getGmailConfig(c.env, mailboxId);
-		const tokens = await exchangeCode(c.env, cfg, code, redirectUri);
+		const existing = expected ? await getGmailConfig(c.env, expected) : null;
+		const creds = existing ? await credentialsFor(c.env, existing) : await getGmailClient(c.env);
+		const tokens = await exchangeCode(c.env, creds, code, redirectUri);
 		if (!tokens.refresh_token) {
-			return back(mailboxId, "error", "O Google não devolveu um token de longa duração. Remova o acesso do app em myaccount.google.com/permissions e conecte de novo.");
+			return fail(expected, "O Google não devolveu um token de longa duração. Remova o acesso do app em myaccount.google.com/permissions e conecte de novo.");
 		}
 		const profile = await fetchGmailProfileFull(c.env, tokens.access_token);
 		const account = profile.email;
-		if (account !== mailboxId) {
+
+		if (expected && account !== expected) {
 			await revokeToken(c.env, tokens.refresh_token);
-			return back(mailboxId, "error", `A conta autorizada (${account}) não é a desta caixa (${mailboxId}).`);
+			return fail(expected, `A conta autorizada (${account}) não é a desta caixa (${expected}).`);
 		}
-		await saveGmailConfig(c.env, mailboxId, {
-			...cfg,
+		if (!GMAIL_ADDRESS_RE.test(account)) {
+			await revokeToken(c.env, tokens.refresh_token);
+			return fail(expected, "O Google devolveu um endereço de e-mail inesperado.");
+		}
+
+		// Conta nova: cria a caixa. Se já existir uma com esse endereço, só pode ser de uma conta Gmail (reconexão).
+		const prior = await getGmailConfig(c.env, account);
+		const exists = !!(await c.env.BUCKET.head(`mailboxes/${account}.json`));
+		if (!expected && exists && !prior.clientId && !prior.refreshToken) {
+			await revokeToken(c.env, tokens.refresh_token);
+			return fail(null, `Já existe uma caixa com o endereço ${account} que não é de uma conta Gmail.`);
+		}
+		if (!exists) await createMailboxRecord(c.env, account, account.split("@")[0]);
+
+		await saveGmailConfig(c.env, account, {
+			...prior,
+			// Cada conta guarda a cópia das credenciais com que foi autorizada.
+			clientId: creds.clientId,
+			clientSecret: creds.clientSecret,
 			refreshToken: tokens.refresh_token,
 			accountEmail: account,
 			lastSyncAt: null,
@@ -517,10 +557,16 @@ app.get("/api/v1/gmail/oauth/callback", async (c) => {
 			historyId: profile.historyId,
 			canModify: grantsModify(tokens.scope),
 		});
-		await (getMailboxStub(c.env, mailboxId) as unknown as { clearAllGmailPending: () => Promise<void> }).clearAllGmailPending();
-		return back(mailboxId, "connected");
+		await gmailStub(c, account).clearAllGmailPending();
+		// Reconexão volta para as configurações; conta nova abre a caixa (a sincronização começa sozinha).
+		return c.redirect(
+			expected
+				? `/mailbox/${encodeURIComponent(account)}/settings/gmail?gmail=connected`
+				: `/mailbox/${encodeURIComponent(account)}/emails/inbox?gmail=connected`,
+			302,
+		);
 	} catch (err) {
-		return back(mailboxId, "error", err instanceof GmailError ? err.message : "Não foi possível concluir a conexão com o Google.");
+		return fail(expected, err instanceof GmailError ? err.message : "Não foi possível concluir a conexão com o Google.");
 	}
 });
 

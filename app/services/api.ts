@@ -9,7 +9,7 @@ import type {
 	AiSettingsView,
 	AiUsageSummary,
 } from "shared/ai";
-import type { GmailSettingsUpdate, GmailSettingsView, GmailSyncResult } from "shared/gmail";
+import type { GmailClientUpdate, GmailClientView, GmailSettingsView, GmailSyncResult } from "shared/gmail";
 import type { AppSettings, Email, EmailTracking, Folder, Mailbox } from "~/types";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -173,8 +173,11 @@ const api = {
 		get<AiUsageSummary>(`/api/v1/mailboxes/${mailboxId}/ai/usage?days=${days}`),
 	// Gmail (API do Gmail via OAuth)
 	getGmail: (mailboxId: string) => get<GmailSettingsView>(`/api/v1/mailboxes/${mailboxId}/gmail`),
-	updateGmail: (mailboxId: string, update: GmailSettingsUpdate) =>
-		put<GmailSettingsView>(`/api/v1/mailboxes/${mailboxId}/gmail`, update),
+	getGmailClient: () => get<GmailClientView>("/api/v1/gmail/client"),
+	updateGmailClient: (update: GmailClientUpdate) => put<GmailClientView>("/api/v1/gmail/client", update),
+	/** Conta nova: a caixa é criada quando o Google devolve o usuário. */
+	connectGmailAccount: () => post<{ url: string }>("/api/v1/gmail/connect", {}),
+	/** Reconectar uma caixa que já é de uma conta Gmail. */
 	connectGmail: (mailboxId: string) => post<{ url: string }>(`/api/v1/mailboxes/${mailboxId}/gmail/connect`, {}),
 	disconnectGmail: (mailboxId: string) =>
 		post<GmailSettingsView>(`/api/v1/mailboxes/${mailboxId}/gmail/disconnect`, {}),

@@ -16,7 +16,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { Link as RouterLink } from "react-router";
+import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
+import AddGmailModal from "~/components/AddGmailModal";
 import Avatar from "~/components/ui/Avatar";
 import { Field, inputClass } from "~/components/ui/Field";
 import Modal from "~/components/ui/Modal";
@@ -47,6 +48,18 @@ export default function HomeRoute() {
 
 	const domains = configData?.domains ?? [];
 	const emailAddresses = configData?.emailAddresses ?? [];
+
+	const [isGmailOpen, setIsGmailOpen] = useState(false);
+	const [search] = useSearchParams();
+	const navigate = useNavigate();
+
+	// Erro de volta do consentimento do Google (/?gmail=error&msg=…).
+	useEffect(() => {
+		if (search.get("gmail") !== "error") return;
+		toastManager.add({ title: "Não foi possível conectar o Gmail", description: search.get("msg") ?? undefined, variant: "error" });
+		navigate("/", { replace: true });
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
 
 	const [isCreateOpen, setIsCreateOpen] = useState(false);
 	const [newPrefix, setNewPrefix] = useState("");
@@ -115,9 +128,12 @@ export default function HomeRoute() {
 	};
 
 	const isConfigured = emailAddresses.length > 0;
-	const accounts = isConfigured
-		? emailAddresses.map((addr) => ({ id: addr, email: addr, name: addr.split("@")[0] || addr }))
-		: mailboxes.map((m) => ({ id: m.id, email: m.email, name: m.email.split("@")[0] || m.email }));
+	// Endereços configurados + caixas existentes (inclui as criadas ao adicionar uma conta Gmail).
+	const configuredSet = new Set(emailAddresses.map((a) => a.toLowerCase()));
+	const accounts = [
+		...emailAddresses.map((addr) => ({ id: addr, email: addr })),
+		...mailboxes.filter((m) => !configuredSet.has(m.email.toLowerCase())).map((m) => ({ id: m.id, email: m.email })),
+	].map((a) => ({ ...a, name: a.email.split("@")[0] || a.email, removable: !configuredSet.has(a.email.toLowerCase()) }));
 	const isLoading = !configData;
 	const previewEmail = `${newPrefix || "nome"}@${selectedDomain || "dominio.com"}`;
 	const previewName = newName.trim() || newPrefix || "Nome";
@@ -160,10 +176,17 @@ export default function HomeRoute() {
 							</div>
 						)}
 					</div>
-					{!isConfigured && accounts.length > 0 && (
-						<Button variant="primary" icon={<PlusIcon size={16} weight="bold" />} onClick={openCreate}>
-							Nova caixa
-						</Button>
+					{accounts.length > 0 && (
+						<div className="flex flex-wrap gap-2">
+							<Button variant="secondary" icon={<EnvelopeSimpleIcon size={16} />} onClick={() => setIsGmailOpen(true)}>
+								Adicionar conta Gmail
+							</Button>
+							{!isConfigured && (
+								<Button variant="primary" icon={<PlusIcon size={16} weight="bold" />} onClick={openCreate}>
+									Nova caixa
+								</Button>
+							)}
+						</div>
 					)}
 				</motion.div>
 
@@ -190,7 +213,7 @@ export default function HomeRoute() {
 									<div className="truncate text-sm font-semibold capitalize text-kumo-default">{account.name}</div>
 									<div className="truncate text-[13px] text-kumo-subtle">{account.email}</div>
 								</div>
-								{!isConfigured && (
+								{account.removable && (
 									<button
 										type="button"
 										aria-label={`Excluir a caixa ${account.email}`}
@@ -212,6 +235,16 @@ export default function HomeRoute() {
 							</motion.div>
 						))}
 						</AnimatePresence>
+						<motion.button
+							layout
+							variants={staggerItem}
+							type="button"
+							onClick={() => setIsGmailOpen(true)}
+							className="group flex min-h-[76px] cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-kumo-line bg-transparent text-sm font-medium text-kumo-subtle transition-colors hover:border-kumo-brand/60 hover:bg-kumo-brand/5 hover:text-kumo-brand"
+						>
+							<EnvelopeSimpleIcon size={16} />
+							Adicionar conta Gmail
+						</motion.button>
 						{!isConfigured && (
 							<motion.button
 								layout
@@ -241,14 +274,21 @@ export default function HomeRoute() {
 								? "O roteamento está configurado, mas nenhuma caixa foi criada ainda. Elas aparecerão aqui automaticamente."
 								: "Crie uma caixa para começar a enviar e receber e-mails com o seu domínio."}
 						</p>
-						{!isConfigured && (
-							<Button variant="primary" icon={<PlusIcon size={16} weight="bold" />} onClick={openCreate}>
-								Criar primeira caixa
+						<div className="flex flex-wrap justify-center gap-2">
+							{!isConfigured && (
+								<Button variant="primary" icon={<PlusIcon size={16} weight="bold" />} onClick={openCreate}>
+									Criar primeira caixa
+								</Button>
+							)}
+							<Button variant="secondary" icon={<EnvelopeSimpleIcon size={16} />} onClick={() => setIsGmailOpen(true)}>
+								Adicionar conta Gmail
 							</Button>
-						)}
+						</div>
 					</motion.div>
 				)}
 			</div>
+
+			<AddGmailModal open={isGmailOpen} onOpenChange={setIsGmailOpen} />
 
 			{/* Criar caixa */}
 			<Modal
