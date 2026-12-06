@@ -11,7 +11,23 @@ import { AssistantNotConfiguredError, runAssistantTurn } from "./lib/assistant";
 import { getAiSettings, saveAiSettings, toView } from "./lib/ai-settings";
 import { describeOpenRouterError, getKeyInfo, listModels, resolveFx } from "./lib/openrouter";
 import type { AiModelInfo, AiUsageSummary } from "../shared/ai";
-import { listMailboxes, stripHtmlToText } from "./lib/email-helpers";
+import {
+	GmailError,
+	consumeOAuthState,
+	exchangeCode,
+	fetchGmailProfileFull,
+	flushGmailOps,
+	getGmailConfig,
+	grantsModify,
+	gmailRedirectUri,
+	isGmailConnected,
+	revokeToken,
+	saveGmailConfig,
+	startGmailOAuth,
+	syncGmail,
+	toGmailView,
+} from "./lib/gmail";
+import { getMailboxStub, listMailboxes, stripHtmlToText } from "./lib/email-helpers";
 import { notifyMailbox, sendGotify } from "./lib/gotify";
 import { getAppSettings, saveAppSettings } from "./lib/settings";
 import { handleSendEmail, handleReplyEmail, handleForwardEmail } from "./routes/send";
@@ -86,6 +102,18 @@ app.use("/api/*", cors({
 	},
 }));
 app.use("/api/v1/mailboxes/:mailboxId/*", requireMailbox);
+
+// Caixas com Gmail: depois de qualquer alteração local (lido, estrela, pasta,
+// exclusão, lote), envia o que ficou pendente sem atrasar a resposta.
+app.use("/api/v1/mailboxes/:mailboxId/*", async (c, next) => {
+	await next();
+	if (c.req.method === "GET" || c.res.status >= 400) return;
+	if (/\/(gmail|assistant|ai)(\/|$)/.test(c.req.path)) return;
+	const mailboxId = decodeURIComponent(c.req.param("mailboxId") ?? "").toLowerCase();
+	c.executionCtx.waitUntil(
+		flushGmailOps(c.env, mailboxId).catch((err) => console.error("Gmail: falha ao enviar alterações:", err)),
+	);
+});
 
 // -- Config ---------------------------------------------------------
 
@@ -354,6 +382,146 @@ app.get("/api/v1/mailboxes/:mailboxId/ai/usage", async (c: AppContext) => {
 	const fx = await resolveFx(settings.usdBrlManual);
 	const summary: AiUsageSummary = { days, since: since.toISOString(), ...usage, fx };
 	return c.json(summary);
+});
+
+// -- Gmail (API do Gmail via OAuth) --------------------------------------
+
+const originOf = (c: Context) => new URL(c.req.url).origin;
+const mailboxOf = (c: Context) => decodeURIComponent(c.req.param("mailboxId") ?? "").toLowerCase();
+
+type GmailPendingStub = { countGmailPending: () => Promise<number>; clearAllGmailPending: () => Promise<void> };
+const gmailStub = (c: Context, mailboxId: string) => getMailboxStub(c.env, mailboxId) as unknown as GmailPendingStub;
+
+async function gmailView(c: Context, mailboxId: string, cfg: Awaited<ReturnType<typeof getGmailConfig>>) {
+	const pending = isGmailConnected(cfg) ? await gmailStub(c, mailboxId).countGmailPending() : 0;
+	return toGmailView(cfg, gmailRedirectUri(originOf(c)), pending);
+}
+
+function gmailErrorResponse(c: Context, err: unknown) {
+	if (err instanceof GmailError) {
+		return c.json({ error: err.message, reconnect: err.reconnect }, err.status as 400 | 401 | 403 | 429 | 502);
+	}
+	console.error("Falha na integração com o Gmail:", err);
+	return c.json({ error: "Falha ao falar com o Gmail." }, 502);
+}
+
+app.get("/api/v1/mailboxes/:mailboxId/gmail", async (c: AppContext) => {
+	const mailboxId = mailboxOf(c);
+	return c.json(await gmailView(c, mailboxId, await getGmailConfig(c.env, mailboxId)));
+});
+
+app.put("/api/v1/mailboxes/:mailboxId/gmail", async (c: AppContext) => {
+	const body = (await c.req.json().catch(() => null)) as { clientId?: unknown; clientSecret?: unknown } | null;
+	if (!body || typeof body !== "object") return c.json({ error: "Configurações inválidas." }, 400);
+	const mailboxId = mailboxOf(c);
+	const cfg = await getGmailConfig(c.env, mailboxId);
+	const next = { ...cfg };
+
+	if (body.clientId !== undefined) {
+		if (typeof body.clientId !== "string" || body.clientId.trim().length > 300) return c.json({ error: "Client ID inválido." }, 400);
+		next.clientId = body.clientId.trim();
+	}
+	if (body.clientSecret !== undefined) {
+		if (typeof body.clientSecret !== "string" || body.clientSecret.trim().length > 300) return c.json({ error: "Client Secret inválido." }, 400);
+		if (body.clientSecret.trim()) next.clientSecret = body.clientSecret.trim();
+	}
+	// O refresh token pertence a um cliente OAuth: trocar as credenciais desconecta a conta.
+	if (next.clientId !== cfg.clientId || next.clientSecret !== cfg.clientSecret) {
+		if (cfg.refreshToken) await revokeToken(c.env, cfg.refreshToken);
+		next.refreshToken = "";
+		next.accountEmail = "";
+		next.lastSyncAt = null;
+		next.lastError = null;
+		next.historyId = "";
+		next.canModify = false;
+		await gmailStub(c, mailboxId).clearAllGmailPending();
+	}
+	const saved = await saveGmailConfig(c.env, mailboxId, next);
+	return c.json(await gmailView(c, mailboxId, saved));
+});
+
+/** Devolve a URL de consentimento do Google; o frontend redireciona o navegador. */
+app.post("/api/v1/mailboxes/:mailboxId/gmail/connect", async (c: AppContext) => {
+	const mailboxId = mailboxOf(c);
+	const cfg = await getGmailConfig(c.env, mailboxId);
+	if (!cfg.clientId || !cfg.clientSecret) return c.json({ error: "Salve o Client ID e o Client Secret antes de conectar." }, 400);
+	const url = await startGmailOAuth(c.env, mailboxId, cfg, gmailRedirectUri(originOf(c)));
+	return c.json({ url });
+});
+
+app.post("/api/v1/mailboxes/:mailboxId/gmail/disconnect", async (c: AppContext) => {
+	const mailboxId = mailboxOf(c);
+	const cfg = await getGmailConfig(c.env, mailboxId);
+	if (cfg.refreshToken) await revokeToken(c.env, cfg.refreshToken);
+	const saved = await saveGmailConfig(c.env, mailboxId, {
+		...cfg,
+		refreshToken: "",
+		accountEmail: "",
+		lastSyncAt: null,
+		lastError: null,
+		historyId: "",
+		canModify: false,
+	});
+	await gmailStub(c, mailboxId).clearAllGmailPending();
+	return c.json(await gmailView(c, mailboxId, saved));
+});
+
+app.post("/api/v1/mailboxes/:mailboxId/gmail/sync", async (c: AppContext) => {
+	try {
+		return c.json(await syncGmail(c.env, mailboxOf(c), c.executionCtx as ExecutionContext));
+	} catch (err) {
+		return gmailErrorResponse(c, err);
+	}
+});
+
+/** Retorno do Google: troca o código pelo token e confere se a conta é a da caixa. */
+app.get("/api/v1/gmail/oauth/callback", async (c) => {
+	const back = (mailboxId: string | null, status: string, msg?: string) => {
+		const q = new URLSearchParams({ gmail: status });
+		if (msg) q.set("msg", msg);
+		const path = mailboxId ? `/mailbox/${encodeURIComponent(mailboxId)}/settings/gmail` : "/";
+		return c.redirect(`${path}?${q}`, 302);
+	};
+
+	const state = c.req.query("state") ?? "";
+	const saved = await consumeOAuthState(c.env, state);
+	if (!saved) return back(null, "error", "Pedido de conexão inválido ou expirado. Tente conectar de novo.");
+	const { mailboxId, redirectUri } = saved;
+
+	const googleError = c.req.query("error");
+	if (googleError) {
+		return back(mailboxId, "error", googleError === "access_denied" ? "Você negou o acesso no Google." : `Google: ${googleError}`);
+	}
+	const code = c.req.query("code");
+	if (!code) return back(mailboxId, "error", "O Google não enviou o código de autorização.");
+
+	try {
+		const cfg = await getGmailConfig(c.env, mailboxId);
+		const tokens = await exchangeCode(c.env, cfg, code, redirectUri);
+		if (!tokens.refresh_token) {
+			return back(mailboxId, "error", "O Google não devolveu um token de longa duração. Remova o acesso do app em myaccount.google.com/permissions e conecte de novo.");
+		}
+		const profile = await fetchGmailProfileFull(c.env, tokens.access_token);
+		const account = profile.email;
+		if (account !== mailboxId) {
+			await revokeToken(c.env, tokens.refresh_token);
+			return back(mailboxId, "error", `A conta autorizada (${account}) não é a desta caixa (${mailboxId}).`);
+		}
+		await saveGmailConfig(c.env, mailboxId, {
+			...cfg,
+			refreshToken: tokens.refresh_token,
+			accountEmail: account,
+			lastSyncAt: null,
+			lastError: null,
+			// Alterações do Gmail são lidas a partir daqui; o que estava pendente de antes não vale mais.
+			historyId: profile.historyId,
+			canModify: grantsModify(tokens.scope),
+		});
+		await (getMailboxStub(c.env, mailboxId) as unknown as { clearAllGmailPending: () => Promise<void> }).clearAllGmailPending();
+		return back(mailboxId, "connected");
+	} catch (err) {
+		return back(mailboxId, "error", err instanceof GmailError ? err.message : "Não foi possível concluir a conexão com o Google.");
+	}
 });
 
 const BULK_ACTIONS = ["read", "unread", "trash", "delete"] as const;

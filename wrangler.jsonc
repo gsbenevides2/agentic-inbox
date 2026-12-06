@@ -16,6 +16,10 @@
 		"DOMAINS": "gui.dev.br",
 		"EMAIL_ADDRESSES": []
 	},
+	"triggers": {
+		// Sincroniza o Gmail das caixas conectadas a cada 5 minutos.
+		"crons": ["*/5 * * * *"]
+	},
 	"send_email": [
 		{
 			"name": "EMAIL",

@@ -11,6 +11,7 @@ import SearchFilterBar from "~/components/SearchFilterBar";
 import AssistantPanel from "~/components/assistant/AssistantPanel";
 import { useAssistantStore } from "~/hooks/useAssistantStore";
 import Sidebar from "~/components/Sidebar";
+import { useGmailAutoSync } from "~/queries/gmail";
 import { useMailbox } from "~/queries/mailboxes";
 import { useUIStore } from "~/hooks/useUIStore";
 
@@ -22,6 +23,8 @@ export default function MailboxRoute() {
 	const { mailboxId } = useParams<{ mailboxId: string }>();
 	// Prefetch mailbox data for child components
 	useMailbox(mailboxId);
+	// Caixas com Gmail conectado sincronizam ao abrir e a cada poucos minutos.
+	useGmailAutoSync(mailboxId);
 	const prevMailboxIdRef = useRef<string | undefined>(undefined);
 	const { isSidebarOpen, closeSidebar, closePanel } = useUIStore();
 	const assistantOpen = useAssistantStore((s) => s.open);

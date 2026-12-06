@@ -9,6 +9,7 @@ import type {
 	AiSettingsView,
 	AiUsageSummary,
 } from "shared/ai";
+import type { GmailSettingsUpdate, GmailSettingsView, GmailSyncResult } from "shared/gmail";
 import type { AppSettings, Email, EmailTracking, Folder, Mailbox } from "~/types";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -170,6 +171,14 @@ const api = {
 	getAiKeyInfo: () => get<AiKeyInfo>("/api/v1/ai/key"),
 	getAiUsage: (mailboxId: string, days: number) =>
 		get<AiUsageSummary>(`/api/v1/mailboxes/${mailboxId}/ai/usage?days=${days}`),
+	// Gmail (API do Gmail via OAuth)
+	getGmail: (mailboxId: string) => get<GmailSettingsView>(`/api/v1/mailboxes/${mailboxId}/gmail`),
+	updateGmail: (mailboxId: string, update: GmailSettingsUpdate) =>
+		put<GmailSettingsView>(`/api/v1/mailboxes/${mailboxId}/gmail`, update),
+	connectGmail: (mailboxId: string) => post<{ url: string }>(`/api/v1/mailboxes/${mailboxId}/gmail/connect`, {}),
+	disconnectGmail: (mailboxId: string) =>
+		post<GmailSettingsView>(`/api/v1/mailboxes/${mailboxId}/gmail/disconnect`, {}),
+	syncGmail: (mailboxId: string) => post<GmailSyncResult>(`/api/v1/mailboxes/${mailboxId}/gmail/sync`, {}),
 	assistantChat: (mailboxId: string, body: { messages: unknown[]; userMessage: string }) =>
 		post<AssistantTurnResponse>(`/api/v1/mailboxes/${mailboxId}/assistant`, body, { timeoutMs: 180_000 }),
 	bulkEmailAction: (

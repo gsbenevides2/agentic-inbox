@@ -9,6 +9,7 @@ import { createRequestHandler } from "react-router";
 import { app as apiApp, receiveEmail } from "./index";
 import { decodeMailboxFromUrl } from "./lib/delivery";
 import { getMailboxStub } from "./lib/email-helpers";
+import { syncAllGmail } from "./lib/gmail";
 import { notifyMailbox } from "./lib/gotify";
 import { EmailMCP } from "./mcp";
 import type { Env } from "./types";
@@ -168,6 +169,10 @@ app.all("*", (c) => {
 // Export the Hono app as the default export with an email handler
 export default {
 	fetch: app.fetch,
+	// Cron (wrangler.jsonc › triggers): sincroniza as caixas com Gmail conectado.
+	async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+		ctx.waitUntil(syncAllGmail(env, ctx));
+	},
 	async email(
 		event: { raw: ReadableStream; rawSize: number },
 		env: Env,

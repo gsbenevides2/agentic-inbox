@@ -1,4 +1,4 @@
-import { GearSixIcon, SparkleIcon } from "@phosphor-icons/react";
+import { EnvelopeSimpleIcon, GearSixIcon, SparkleIcon } from "@phosphor-icons/react";
 import { NavLink, useParams } from "react-router";
 
 /** Alterna entre as páginas de configurações: geral e assistente de IA. */
@@ -14,6 +14,10 @@ export default function SettingsTabs() {
 			<NavLink to={base} end className={tab}>
 				<GearSixIcon size={15} />
 				Geral
+			</NavLink>
+			<NavLink to={`${base}/gmail`} className={tab}>
+				<EnvelopeSimpleIcon size={15} />
+				Gmail
 			</NavLink>
 			<NavLink to={`${base}/ai`} className={tab}>
 				<SparkleIcon size={15} />
