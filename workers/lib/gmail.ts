@@ -9,7 +9,7 @@
 import PostalMime from "postal-mime";
 import { b64urlToBytes, buildMime, bytesToB64url, type GmailOutgoing } from "./mime";
 import { Folders } from "../../shared/folders";
-import { GMAIL_SCOPES, type GmailSettingsView, type GmailSyncResult } from "../../shared/gmail";
+import { GMAIL_SCOPES, type GmailClientView, type GmailSettingsView, type GmailSyncResult } from "../../shared/gmail";
 import type { Env } from "../types";
 import { getMailboxStub, stripHtmlToText } from "./email-helpers";
 import { notifyMailbox } from "./gotify";
@@ -82,17 +82,57 @@ export function gmailRedirectUri(origin: string): string {
 	return `${origin.replace(/\/+$/, "")}/api/v1/gmail/oauth/callback`;
 }
 
-export function toGmailView(cfg: StoredGmail, redirectUri: string, pendingChanges = 0): GmailSettingsView {
+// -- Cliente OAuth global ---------------------------------------------------
+
+const CLIENT_KEY = "config/gmail-client.json";
+export type StoredGmailClient = { clientId: string; clientSecret: string };
+
+export async function getGmailClient(env: Env): Promise<StoredGmailClient> {
+	const obj = await env.BUCKET.get(CLIENT_KEY);
+	const empty = { clientId: "", clientSecret: "" };
+	if (!obj) return empty;
+	try {
+		const r = (await obj.json()) as Partial<StoredGmailClient>;
+		return {
+			clientId: typeof r.clientId === "string" ? r.clientId.trim() : "",
+			clientSecret: typeof r.clientSecret === "string" ? r.clientSecret.trim() : "",
+		};
+	} catch {
+		return empty;
+	}
+}
+
+export async function saveGmailClient(env: Env, c: StoredGmailClient): Promise<StoredGmailClient> {
+	const n = { clientId: c.clientId.trim(), clientSecret: c.clientSecret.trim() };
+	await env.BUCKET.put(CLIENT_KEY, JSON.stringify(n));
+	return n;
+}
+
+export const toGmailClientView = (c: StoredGmailClient, redirectUri: string): GmailClientView => ({
+	clientId: c.clientId,
+	hasClientSecret: !!c.clientSecret,
+	redirectUri,
+});
+
+/** Credenciais de uma caixa: as dela (contas antigas) ou as globais. */
+export async function credentialsFor(env: Env, cfg: StoredGmail): Promise<StoredGmailClient> {
+	if (cfg.clientId && cfg.clientSecret) return { clientId: cfg.clientId, clientSecret: cfg.clientSecret };
+	return getGmailClient(env);
+}
+
+export async function deleteGmailConfig(env: Env, mailboxId: string): Promise<void> {
+	await env.BUCKET.delete(configKey(mailboxId));
+}
+
+export function toGmailView(cfg: StoredGmail, pendingChanges = 0): GmailSettingsView {
 	return {
-		clientId: cfg.clientId,
-		hasClientSecret: !!cfg.clientSecret,
+		isGmailAccount: !!(cfg.clientId || cfg.refreshToken),
 		connected: isGmailConnected(cfg),
 		accountEmail: cfg.accountEmail,
 		lastSyncAt: cfg.lastSyncAt,
 		lastError: cfg.lastError,
 		needsReconnect: isGmailConnected(cfg) && !cfg.canModify,
 		pendingChanges,
-		redirectUri,
 	};
 }
 
@@ -102,36 +142,43 @@ const STATE_TTL_MS = 10 * 60 * 1000;
 const stateKey = (state: string) => `gmail-oauth/${state}.json`;
 
 /** Cria o `state` (uso único) e devolve a URL de consentimento do Google. */
-export async function startGmailOAuth(env: Env, mailboxId: string, cfg: StoredGmail, redirectUri: string): Promise<string> {
+export async function startGmailOAuth(
+	env: Env,
+	/** Caixa que está reconectando; null = conta nova (a caixa é criada no retorno). */
+	mailboxId: string | null,
+	creds: { clientId: string },
+	redirectUri: string,
+): Promise<string> {
 	const state = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
 	await env.BUCKET.put(
 		stateKey(state),
-		JSON.stringify({ mailboxId: mailboxId.toLowerCase(), redirectUri, exp: Date.now() + STATE_TTL_MS }),
+		JSON.stringify({ mailboxId: mailboxId ? mailboxId.toLowerCase() : null, redirectUri, exp: Date.now() + STATE_TTL_MS }),
 	);
 	const params = new URLSearchParams({
-		client_id: cfg.clientId,
+		client_id: creds.clientId,
 		redirect_uri: redirectUri,
 		response_type: "code",
 		scope: GMAIL_SCOPES.join(" "),
 		access_type: "offline",
 		// Força a devolução do refresh token mesmo em reconexões.
 		prompt: "consent",
-		login_hint: mailboxId,
+		// Conta nova: deixa o usuário escolher a conta do Google na tela de consentimento.
+		...(mailboxId ? { login_hint: mailboxId } : { include_granted_scopes: "false" }),
 		state,
 	});
 	return `${authUrl(env)}?${params}`;
 }
 
 /** Consome o `state`. Devolve a caixa e a URI usadas, ou null se inválido/expirado. */
-export async function consumeOAuthState(env: Env, state: string): Promise<{ mailboxId: string; redirectUri: string } | null> {
+export async function consumeOAuthState(env: Env, state: string): Promise<{ mailboxId: string | null; redirectUri: string } | null> {
 	if (!/^[0-9a-f]{48}$/.test(state)) return null;
 	const obj = await env.BUCKET.get(stateKey(state));
 	if (!obj) return null;
 	await env.BUCKET.delete(stateKey(state));
 	try {
-		const v = (await obj.json()) as { mailboxId?: string; redirectUri?: string; exp?: number };
-		if (!v.mailboxId || !v.redirectUri || !v.exp || v.exp < Date.now()) return null;
-		return { mailboxId: v.mailboxId, redirectUri: v.redirectUri };
+		const v = (await obj.json()) as { mailboxId?: string | null; redirectUri?: string; exp?: number };
+		if (!v.redirectUri || !v.exp || v.exp < Date.now()) return null;
+		return { mailboxId: typeof v.mailboxId === "string" ? v.mailboxId : null, redirectUri: v.redirectUri };
 	} catch {
 		return null;
 	}
@@ -183,11 +230,11 @@ async function tokenRequest(
 	};
 }
 
-export async function exchangeCode(env: Env, cfg: StoredGmail, code: string, redirectUri: string) {
+export async function exchangeCode(env: Env, creds: StoredGmailClient, code: string, redirectUri: string) {
 	return tokenRequest(env, {
 		code,
-		client_id: cfg.clientId,
-		client_secret: cfg.clientSecret,
+		client_id: creds.clientId,
+		client_secret: creds.clientSecret,
 		redirect_uri: redirectUri,
 		grant_type: "authorization_code",
 	});
@@ -642,6 +689,12 @@ export async function syncAllGmail(env: Env, ctx?: ExecutionContext): Promise<vo
 		try {
 			const cfg = await getGmailConfig(env, mailboxId);
 			if (!isGmailConnected(cfg)) continue;
+			// Caixa excluída: não sincroniza (e limpa a conexão que sobrou).
+			if (!(await env.BUCKET.head(`mailboxes/${mailboxId}.json`))) {
+				await revokeToken(env, cfg.refreshToken);
+				await deleteGmailConfig(env, mailboxId);
+				continue;
+			}
 			await syncGmail(env, mailboxId, ctx);
 		} catch (err) {
 			console.error(`Gmail: falha na sincronização de ${mailboxId}:`, err);

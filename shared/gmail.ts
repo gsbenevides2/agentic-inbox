@@ -13,11 +13,25 @@ export const GMAIL_SCOPES = [
 	"https://www.googleapis.com/auth/gmail.send",
 ] as const;
 
-/** O que o frontend enxerga: o segredo e o token nunca voltam. */
-export type GmailSettingsView = {
+/** Cliente OAuth do Google, único para todas as contas: o segredo nunca volta. */
+export type GmailClientView = {
 	clientId: string;
 	hasClientSecret: boolean;
-	/** Há um token de acesso válido guardado (conta conectada). */
+	/** URI que precisa estar cadastrada no cliente OAuth do Google. */
+	redirectUri: string;
+};
+
+export type GmailClientUpdate = {
+	clientId?: string;
+	/** Omitido = mantém o atual. */
+	clientSecret?: string;
+};
+
+/** Estado da conta Gmail de uma caixa. */
+export type GmailSettingsView = {
+	/** A caixa foi criada a partir de uma conta Gmail. */
+	isGmailAccount: boolean;
+	/** Há um acesso válido guardado (conta conectada). */
 	connected: boolean;
 	/** Endereço da conta conectada. */
 	accountEmail: string;
@@ -28,14 +42,6 @@ export type GmailSettingsView = {
 	needsReconnect: boolean;
 	/** Alterações feitas aqui que ainda não chegaram ao Gmail. */
 	pendingChanges: number;
-	/** URI que precisa estar cadastrada no cliente OAuth do Google. */
-	redirectUri: string;
-};
-
-export type GmailSettingsUpdate = {
-	clientId?: string;
-	/** Omitido = mantém o atual. */
-	clientSecret?: string;
 };
 
 export type GmailSyncResult = {

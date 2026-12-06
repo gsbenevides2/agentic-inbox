@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import type { GmailSettingsUpdate, GmailSyncResult } from "shared/gmail";
+import type { GmailClientUpdate, GmailSyncResult } from "shared/gmail";
 import api from "~/services/api";
 import { invalidateMailboxEmailData } from "./emails";
 import { queryKeys } from "./keys";
@@ -17,11 +17,16 @@ export function useGmail(mailboxId: string | undefined) {
 	});
 }
 
-export function useUpdateGmail(mailboxId: string) {
+/** Credenciais do cliente OAuth do Google (únicas para todas as contas). */
+export function useGmailClient(enabled = true) {
+	return useQuery({ queryKey: queryKeys.gmailClient, queryFn: () => api.getGmailClient(), enabled });
+}
+
+export function useUpdateGmailClient() {
 	const qc = useQueryClient();
 	return useMutation({
-		mutationFn: (update: GmailSettingsUpdate) => api.updateGmail(mailboxId, update),
-		onSuccess: (data) => qc.setQueryData(queryKeys.gmail(mailboxId), data),
+		mutationFn: (update: GmailClientUpdate) => api.updateGmailClient(update),
+		onSuccess: (data) => qc.setQueryData(queryKeys.gmailClient, data),
 	});
 }
 
