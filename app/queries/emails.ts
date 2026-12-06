@@ -93,15 +93,21 @@ export function useThreadReplies(
 
 // ---------- Mutations ----------
 
+/**
+ * Invalidate the email lists, search results and folder counts after any
+ * email mutation. Search results use their own key (`["search", …]`), so they
+ * must be listed here too or they keep showing stale read/unread state.
+ */
+function invalidateMailboxEmailData(qc: ReturnType<typeof useQueryClient>, mailboxId: string) {
+	qc.invalidateQueries({ queryKey: ["emails", mailboxId] });
+	qc.invalidateQueries({ queryKey: ["search", mailboxId] });
+	qc.invalidateQueries({ queryKey: queryKeys.folders.list(mailboxId) });
+}
+
 /** Invalidate both the email list and folder counts after any email mutation. */
 function useInvalidateEmailData() {
 	const qc = useQueryClient();
-	return (mailboxId: string) => {
-		qc.invalidateQueries({ queryKey: ["emails", mailboxId] });
-		qc.invalidateQueries({
-			queryKey: queryKeys.folders.list(mailboxId),
-		});
-	};
+	return (mailboxId: string) => invalidateMailboxEmailData(qc, mailboxId);
 }
 
 export function useSendEmail() {
@@ -179,10 +185,7 @@ export function useUpdateEmail() {
 		},
 		onSettled: (_data, _err, { mailboxId }) => {
 			// Always refetch to ensure server truth
-			qc.invalidateQueries({ queryKey: ["emails", mailboxId] });
-			qc.invalidateQueries({
-				queryKey: queryKeys.folders.list(mailboxId),
-			});
+			invalidateMailboxEmailData(qc, mailboxId);
 		},
 	});
 }
@@ -195,12 +198,7 @@ export function useMarkThreadRead() {
 			threadId,
 		}: { mailboxId: string; threadId: string }) =>
 			api.markThreadRead(mailboxId, threadId),
-		onSuccess: (_data, { mailboxId }) => {
-			qc.invalidateQueries({ queryKey: ["emails", mailboxId] });
-			qc.invalidateQueries({
-				queryKey: queryKeys.folders.list(mailboxId),
-			});
-		},
+		onSuccess: (_data, { mailboxId }) => invalidateMailboxEmailData(qc, mailboxId),
 	});
 }
 

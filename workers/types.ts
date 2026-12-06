@@ -5,4 +5,6 @@
 export interface Env extends Cloudflare.Env {
 	POLICY_AUD: string;
 	TEAM_DOMAIN: string;
+	/** Opcional: URL base alternativa do OpenRouter (testes locais). */
+	OPENROUTER_BASE_URL?: string;
 }
