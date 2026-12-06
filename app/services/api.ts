@@ -148,6 +148,10 @@ const api = {
 		put<Email>(`/api/v1/mailboxes/${mailboxId}/emails/${id}`, data),
 	deleteEmail: (mailboxId: string, id: string) =>
 		del<void>(`/api/v1/mailboxes/${mailboxId}/emails/${id}`),
+	bulkEmailAction: (
+		mailboxId: string,
+		body: { emailIds: string[]; threadIds: string[]; action: "read" | "unread" | "trash" | "delete" },
+	) => post<{ affected: number }>(`/api/v1/mailboxes/${mailboxId}/emails/bulk`, body),
 	moveEmail: (mailboxId: string, id: string, folderId: string) =>
 		post<void>(`/api/v1/mailboxes/${mailboxId}/emails/${id}/move`, { folderId }),
 	getThread: (mailboxId: string, threadId: string, opts?: { signal?: AbortSignal }) =>

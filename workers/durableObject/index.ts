@@ -568,6 +568,62 @@ export class MailboxDO extends DurableObject<Env> {
 		return emailAttachments;
 	}
 
+	/**
+	 * Ação em lote sobre conversas selecionadas. Cada item selecionado é um
+	 * e-mail (`emailIds`) ou uma conversa inteira (`threadIds`), e a ação vale
+	 * para todas as mensagens afetadas.
+	 *
+	 * Retorna `false` se a pasta de destino não existir (trash).
+	 */
+	async bulkUpdateEmails(
+		emailIds: string[],
+		threadIds: string[],
+		action: "read" | "unread" | "trash" | "delete",
+	): Promise<false | { affected: number; attachments: { id: string; email_id: string; filename: string }[] }> {
+		const sqlStore = this.ctx.storage.sql;
+		const scopeParts: string[] = [];
+		const params: string[] = [];
+		if (emailIds.length > 0) {
+			scopeParts.push(`id IN (${emailIds.map(() => "?").join(",")})`);
+			params.push(...emailIds);
+		}
+		if (threadIds.length > 0) {
+			scopeParts.push(`thread_id IN (${threadIds.map(() => "?").join(",")})`);
+			params.push(...threadIds);
+		}
+		if (scopeParts.length === 0) return { affected: 0, attachments: [] };
+		const scope = scopeParts.join(" OR ");
+
+		const affected = Number(
+			sqlStore.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM emails WHERE ${scope}`, ...params).one().n,
+		);
+
+		if (action === "read" || action === "unread") {
+			sqlStore.exec(`UPDATE emails SET read = ? WHERE ${scope}`, action === "read" ? 1 : 0, ...params);
+			return { affected, attachments: [] };
+		}
+
+		if (action === "trash") {
+			const trash = sqlStore.exec(`SELECT id FROM folders WHERE id = ?`, Folders.TRASH).toArray();
+			if (trash.length === 0) return false;
+			sqlStore.exec(`UPDATE emails SET folder_id = ? WHERE ${scope}`, Folders.TRASH, ...params);
+			return { affected, attachments: [] };
+		}
+
+		// action === "delete": exclusão definitiva (anexos caem por cascade).
+		const attachments = sqlStore
+			.exec<{ id: string; email_id: string; filename: string }>(
+				`SELECT a.id, a.email_id, a.filename FROM attachments a
+				 WHERE a.email_id IN (SELECT id FROM emails WHERE ${scope})`,
+				...params,
+			)
+			.toArray();
+		sqlStore.exec(`DELETE FROM email_open_events WHERE email_id IN (SELECT id FROM emails WHERE ${scope})`, ...params);
+		sqlStore.exec(`DELETE FROM email_tracking WHERE email_id IN (SELECT id FROM emails WHERE ${scope})`, ...params);
+		sqlStore.exec(`DELETE FROM emails WHERE ${scope}`, ...params);
+		return { affected, attachments };
+	}
+
 	async getAttachment(id: string) {
 		return (
 			this.db

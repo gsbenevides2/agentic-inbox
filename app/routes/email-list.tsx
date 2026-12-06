@@ -24,11 +24,21 @@ import { Folders, getFolderDisplayName } from "shared/folders";
 import MailboxSplitView from "~/components/MailboxSplitView";
 import { TrackingBadge } from "~/components/tracking/Tracking";
 import Avatar from "~/components/ui/Avatar";
+import { BulkActionBar, SelectCheckbox } from "~/components/ui/BulkActionBar";
 import { AnimatedCount, StarButton } from "~/components/ui/Micro";
 import Modal from "~/components/ui/Modal";
+import { useEmailSelection } from "~/hooks/useEmailSelection";
 import { EASE_OUT, springSnappy } from "~/lib/motion";
 import { getSnippetText } from "~/lib/utils";
-import { useDeleteEmail, useEmails, useMarkThreadRead, useMoveEmail, useUpdateEmail } from "~/queries/emails";
+import {
+	type BulkEmailAction,
+	useBulkEmailAction,
+	useDeleteEmail,
+	useEmails,
+	useMarkThreadRead,
+	useMoveEmail,
+	useUpdateEmail,
+} from "~/queries/emails";
 import { useFolders } from "~/queries/folders";
 import { queryKeys } from "~/queries/keys";
 import { useUIStore } from "~/hooks/useUIStore";
@@ -164,6 +174,12 @@ export default function EmailListRoute() {
 	const totalCount = Math.max(0, (emailData?.totalCount ?? 0) - (emails.length - visibleEmails.length));
 	const { data: folders = [] } = useFolders(mailboxId);
 
+	const visibleIds = useMemo(() => visibleEmails.map((e) => e.id), [visibleEmails]);
+	const selection = useEmailSelection(visibleIds);
+	const { clear: clearSelection } = selection;
+	const bulkAction = useBulkEmailAction();
+	const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+
 	const isSent = folder === Folders.SENT;
 	const isDraft = folder === Folders.DRAFT;
 	const isTrash = folder === Folders.TRASH;
@@ -191,6 +207,11 @@ export default function EmailListRoute() {
 			seenIdsRef.current = null;
 		}
 	}, [mailboxId, folder, closePanel]);
+
+	// Seleção não sobrevive a troca de pasta ou de página.
+	useEffect(() => {
+		clearSelection();
+	}, [mailboxId, folder, page, clearSelection]);
 
 	// Detecta e-mails novos que chegaram pela atualização automática.
 	useEffect(() => {
@@ -293,6 +314,51 @@ export default function EmailListRoute() {
 		setToDelete(null);
 	};
 
+	/**
+	 * Aplica uma ação às linhas selecionadas. Cada linha é uma conversa, então a
+	 * ação vale para todas as mensagens da thread.
+	 */
+	const runBulk = (action: BulkEmailAction, rows: Email[], message: string) => {
+		if (!mailboxId || rows.length === 0) return;
+		const emailIds = rows.map((e) => e.id);
+		const threadIds = [...new Set(rows.map((e) => e.thread_id).filter((t): t is string => !!t))];
+		const removes = action === "trash" || action === "delete";
+		if (removes) setRemovedIds((prev) => new Set([...prev, ...emailIds]));
+		if (selectedEmailId && emailIds.includes(selectedEmailId)) closePanel();
+		bulkAction.mutate(
+			{ mailboxId, emailIds, threadIds, action },
+			{
+				onSuccess: () => toastManager.add({ title: message }),
+				onError: () => {
+					if (removes) {
+						setRemovedIds((prev) => {
+							const next = new Set(prev);
+							for (const id of emailIds) next.delete(id);
+							return next;
+						});
+					}
+					toastManager.add({ title: "Não foi possível concluir a ação", variant: "error" });
+				},
+			},
+		);
+		clearSelection();
+	};
+
+	const selectedRows = visibleEmails.filter((e) => selection.isSelected(e.id));
+	const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+	const selectedCount = selectedRows.length;
+
+	const handleBulkDelete = () => {
+		// Na lixeira e em rascunhos a exclusão é definitiva e pede confirmação.
+		if (isTrash || isDraft) setBulkDeleteOpen(true);
+		else runBulk("trash", selectedRows, `${selectedCount} ${plural(selectedCount, "conversa movida", "conversas movidas")} para a lixeira`);
+	};
+
+	const confirmBulkDelete = () => {
+		runBulk("delete", selectedRows, `${selectedCount} ${plural(selectedCount, "conversa excluída", "conversas excluídas")} definitivamente`);
+		setBulkDeleteOpen(false);
+	};
+
 	const formatParticipants = (email: Email): string => {
 		if (isSent || isDraft) {
 			const recipients = (email.recipient || "").split(",").map((r) => displayName(r.trim())).filter(Boolean);
@@ -312,7 +378,22 @@ export default function EmailListRoute() {
 
 	return (
 		<MailboxSplitView selectedEmailId={selectedEmailId} isComposing={isComposing}>
-			<div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-kumo-line px-4 md:px-5">
+			{selectedCount > 0 && (
+				<BulkActionBar
+					count={selectedCount}
+					allSelected={selection.allSelected}
+					onToggleAll={selection.toggleAll}
+					onMarkRead={() => runBulk("read", selectedRows, `${selectedCount} ${plural(selectedCount, "conversa marcada", "conversas marcadas")} como lida${selectedCount > 1 ? "s" : ""}`)}
+					onMarkUnread={() => runBulk("unread", selectedRows, `${selectedCount} ${plural(selectedCount, "conversa marcada", "conversas marcadas")} como não lida${selectedCount > 1 ? "s" : ""}`)}
+					onDelete={handleBulkDelete}
+					deleteLabel={isTrash || isDraft ? "Excluir definitivamente" : "Mover para a lixeira"}
+					onClear={clearSelection}
+					busy={bulkAction.isPending}
+				/>
+			)}
+			<div
+				className={`flex h-14 shrink-0 items-center justify-between gap-3 border-b border-kumo-line px-4 md:px-5 ${selectedCount > 0 ? "hidden" : ""}`}
+			>
 				<div className="min-w-0">
 					<AnimatePresence mode="wait" initial={false}>
 						<motion.h1
@@ -416,6 +497,24 @@ export default function EmailListRoute() {
 										)}
 
 										<div className="relative flex items-start gap-3 px-4 py-3 md:px-5">
+											<div
+												className={`mt-3.5 transition-opacity duration-150 ${
+													selection.isSelected(email.id) || selection.count > 0
+														? "opacity-100"
+														: "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+												}`}
+												onClick={(e) => e.stopPropagation()}
+												onKeyDown={(e) => e.stopPropagation()}
+											>
+												<SelectCheckbox
+													checked={selection.isSelected(email.id)}
+													onToggle={(e) => {
+														e.stopPropagation();
+														selection.toggle(index, e.shiftKey);
+													}}
+													label="Selecionar conversa"
+												/>
+											</div>
 											<div className="relative mt-0.5">
 												<Avatar name={avatarName} email={avatarName} size="md" muted={isDraft} />
 												<AnimatePresence>
@@ -563,6 +662,25 @@ export default function EmailListRoute() {
 						</Button>
 						<Button variant="destructive" onClick={confirmDelete}>
 							{isDraft ? "Descartar" : "Excluir"}
+						</Button>
+					</>
+				}
+			/>
+
+			<Modal
+				open={bulkDeleteOpen}
+				onOpenChange={(open) => !open && setBulkDeleteOpen(false)}
+				tone="danger"
+				icon={<TrashIcon size={20} weight="duotone" />}
+				title={`Excluir ${selectedCount} ${plural(selectedCount, "conversa", "conversas")} definitivamente?`}
+				description="As mensagens e seus anexos serão apagados para sempre. Essa ação não pode ser desfeita."
+				footer={
+					<>
+						<Button variant="secondary" onClick={() => setBulkDeleteOpen(false)}>
+							Cancelar
+						</Button>
+						<Button variant="destructive" onClick={confirmBulkDelete}>
+							Excluir
 						</Button>
 					</>
 				}
