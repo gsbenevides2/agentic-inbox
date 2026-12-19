@@ -12,7 +12,7 @@ import {
 	ClockCounterClockwiseIcon,
 	PlusIcon,
 	TrashIcon,
-	PaperPlaneRightIcon,
+	ArrowUpIcon,
 	SparkleIcon,
 	XIcon,
 } from "@phosphor-icons/react";
@@ -20,9 +20,11 @@ import { useMutation } from "@tanstack/react-query";
 import MarkdownIt from "markdown-it";
 import { AnimatePresence, motion } from "motion/react";
 import { springSnappy, springSoft } from "~/lib/motion";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useParams } from "react-router";
 import DraftCard from "~/components/assistant/DraftCard";
+import Modal from "~/components/ui/Modal";
+import { Button } from "@cloudflare/kumo";
 import {
 	type AssistantItem,
 	type AssistantPlacement,
@@ -55,13 +57,16 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
 function HistoryList({
 	list,
 	activeId,
+	pendingId,
 	onSelect,
 	onRemove,
 }: {
 	list: Conversation[];
 	activeId: string | null;
+	/** Conversa que está esperando resposta do modelo. */
+	pendingId: string | null;
 	onSelect: (id: string) => void;
-	onRemove: (id: string) => void;
+	onRemove: (conv: Conversation) => void;
 }) {
 	if (list.length === 0) return <p className="text-[13px] text-kumo-subtle">Nenhuma conversa ainda.</p>;
 	return (
@@ -83,12 +88,21 @@ function HistoryList({
 							{" · "}
 							{c.items.filter((i) => i.role === "user").length} mensagens
 						</span>
+						{c.id === pendingId && (
+							<motion.span
+								animate={{ opacity: [0.4, 1, 0.4] }}
+								transition={{ duration: 1.4, repeat: Infinity }}
+								className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-kumo-brand"
+							>
+								<SparkleIcon size={11} weight="fill" /> respondendo…
+							</motion.span>
+						)}
 					</button>
 					<button
 						type="button"
 						aria-label="Apagar conversa"
 						title="Apagar conversa"
-						onClick={() => onRemove(c.id)}
+						onClick={() => onRemove(c)}
 						className="mr-2 rounded-md p-1.5 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-danger"
 					>
 						<TrashIcon size={14} />
@@ -97,6 +111,42 @@ function HistoryList({
 			))}
 			</AnimatePresence>
 		</ul>
+	);
+}
+
+const THINKING_STEPS = ["Pensando…", "Consultando a caixa…", "Montando a resposta…"];
+
+/** Indicador de que o modelo está trabalhando: pontos ondulantes e frases que se revezam. */
+function TypingIndicator() {
+	const [step, setStep] = useState(0);
+	useEffect(() => {
+		const t = setInterval(() => setStep((n) => (n + 1) % THINKING_STEPS.length), 2600);
+		return () => clearInterval(t);
+	}, []);
+	return (
+		<div className="flex items-center gap-2.5 rounded-2xl rounded-bl-md bg-kumo-fill px-3 py-2.5 text-[12.5px] text-kumo-subtle" role="status" aria-live="polite">
+			<span className="inline-flex items-end gap-1">
+				{[0, 1, 2].map((i) => (
+					<motion.span
+						key={i}
+						className="h-1.5 w-1.5 rounded-full bg-kumo-brand"
+						animate={{ y: [0, -5, 0], opacity: [0.45, 1, 0.45] }}
+						transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15, ease: "easeInOut" }}
+					/>
+				))}
+			</span>
+			<AnimatePresence mode="wait" initial={false}>
+				<motion.span
+					key={step}
+					initial={{ opacity: 0, y: 4 }}
+					animate={{ opacity: 1, y: 0 }}
+					exit={{ opacity: 0, y: -4 }}
+					transition={{ duration: 0.18 }}
+				>
+					{THINKING_STEPS[step]}
+				</motion.span>
+			</AnimatePresence>
+		</div>
 	);
 }
 
@@ -160,6 +210,8 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 	const items = conversation?.items ?? [];
 	const { setOpen, setSide, setPlacement, addUser, finishTurn, addError, newChat, select, remove } = useAssistantStore();
 	const [showHistory, setShowHistory] = useState(false);
+	const [toDelete, setToDelete] = useState<Conversation | null>(null);
+	const taRef = useRef<HTMLTextAreaElement>(null);
 	const [input, setInput] = useState("");
 	const [full, setFull] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -176,10 +228,22 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 			addError(mailboxId!, convId, err instanceof Error ? err.message : "Não foi possível obter a resposta."),
 	});
 
+	// Conversa que aguarda resposta; o indicador só aparece quando é a que está na tela.
+	const pendingId = chat.isPending ? (chat.variables?.convId ?? null) : null;
+	const showTyping = pendingId !== null && pendingId === chats?.activeId && !showHistory;
+
+	// A caixa de texto cresce com o conteúdo, até um limite.
+	useLayoutEffect(() => {
+		const el = taRef.current;
+		if (!el) return;
+		el.style.height = "auto";
+		el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+	}, [input]);
+
 	useEffect(() => {
 		const el = scrollRef.current;
 		if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-	}, [items.length, chat.isPending]);
+	}, [items.length, showTyping]);
 
 	useEffect(() => {
 		if (!full) return;
@@ -234,7 +298,13 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 		>
 			<header className="shrink-0 border-b border-kumo-line">
 			<div className={`${col} flex h-14 items-center gap-2 px-3`}>
-				<SparkleIcon size={18} weight="fill" className="shrink-0 text-kumo-brand" />
+				<motion.span
+					className="shrink-0 text-kumo-brand"
+					animate={chat.isPending ? { scale: [1, 1.25, 1], rotate: [0, 18, 0] } : { scale: 1, rotate: 0 }}
+					transition={chat.isPending ? { duration: 1.2, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 }}
+				>
+					<SparkleIcon size={18} weight="fill" />
+				</motion.span>
 				<div className="min-w-0 flex-1">
 					<div className="truncate text-[14px] font-semibold">Assistente</div>
 					<div className="truncate text-[11px] text-kumo-subtle">{mailboxId}</div>
@@ -287,11 +357,12 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 					<HistoryList
 						list={chats?.list ?? []}
 						activeId={chats?.activeId ?? null}
+						pendingId={pendingId}
 						onSelect={(id) => {
 							select(mailboxId, id);
 							setShowHistory(false);
 						}}
-						onRemove={(id) => remove(mailboxId, id)}
+						onRemove={setToDelete}
 					/>
 				) : items.length === 0 ? (
 					<div className="space-y-3">
@@ -328,20 +399,16 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 				</motion.div>
 				</AnimatePresence>
 				<AnimatePresence>
-				{chat.isPending && (
+				{showTyping && (
 					<motion.div
 						key="typing"
-						initial={{ opacity: 0, y: 8 }}
-						animate={{ opacity: 1, y: 0 }}
+						initial={{ opacity: 0, y: 8, scale: 0.97 }}
+						animate={{ opacity: 1, y: 0, scale: 1 }}
 						exit={{ opacity: 0, y: -4 }}
 						transition={{ duration: 0.18 }}
-						className="flex items-center gap-1.5 text-[12.5px] text-kumo-subtle" role="status">
-						<span className="inline-flex gap-0.5">
-							<span className="h-1.5 w-1.5 animate-bounce rounded-full bg-kumo-subtle [animation-delay:-0.3s]" />
-							<span className="h-1.5 w-1.5 animate-bounce rounded-full bg-kumo-subtle [animation-delay:-0.15s]" />
-							<span className="h-1.5 w-1.5 animate-bounce rounded-full bg-kumo-subtle" />
-						</span>
-						Pensando e consultando a caixa…
+						className="w-fit origin-bottom-left"
+					>
+						<TypingIndicator />
 					</motion.div>
 				)}
 				</AnimatePresence>
@@ -353,30 +420,75 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 				onSubmit={(e) => {
 					e.preventDefault();
 					send(input);
+					taRef.current?.focus();
 				}}
 			>
-				<div className={`${col} flex items-end gap-2 p-3`}>
-				<textarea
-					value={input}
-					onChange={(e) => setInput(e.target.value)}
-					onKeyDown={onKeyDown}
-					rows={2}
-					maxLength={4000}
-					placeholder="Peça algo sobre seus e-mails…"
-					aria-label="Mensagem para o assistente"
-					className="min-h-[40px] flex-1 resize-none rounded-xl bg-kumo-control px-3 py-2 text-[13.5px] text-kumo-default ring-1 ring-kumo-line placeholder:text-kumo-inactive focus:outline-none focus:ring-2 focus:ring-kumo-brand/60"
-				/>
-				<motion.button
-					whileTap={{ scale: 0.88 }}
-					type="submit"
-					disabled={!input.trim() || chat.isPending}
-					aria-label="Enviar mensagem"
-					className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-kumo-brand text-white transition-opacity hover:opacity-90 disabled:opacity-40"
-				>
-					<PaperPlaneRightIcon size={16} weight="bold" />
-				</motion.button>
+				<div className={`${col} p-3`}>
+					<div className="rounded-2xl bg-kumo-control ring-1 ring-kumo-line transition-shadow focus-within:ring-2 focus-within:ring-kumo-brand/60">
+						<textarea
+							ref={taRef}
+							value={input}
+							onChange={(e) => setInput(e.target.value)}
+							onKeyDown={onKeyDown}
+							rows={1}
+							maxLength={4000}
+							placeholder="Pergunte algo sobre seus e-mails…"
+							aria-label="Mensagem para o assistente"
+							className="block max-h-40 w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-[13.5px] leading-relaxed text-kumo-default placeholder:text-kumo-inactive focus:outline-none"
+						/>
+						<div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+							<span className="hidden text-[11px] text-kumo-inactive sm:block">
+								<kbd className="font-sans">Enter</kbd> envia · <kbd className="font-sans">Shift</kbd>+<kbd className="font-sans">Enter</kbd> quebra a linha
+								{input.length > 3500 && <span className="ml-2 text-kumo-danger">{input.length}/4000</span>}
+							</span>
+							<motion.button
+								type="submit"
+								whileTap={{ scale: 0.88 }}
+								disabled={!input.trim() || chat.isPending}
+								aria-label={chat.isPending ? "Aguardando resposta" : "Enviar mensagem"}
+								className={`ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 ${
+									input.trim() && !chat.isPending ? "bg-kumo-brand text-white" : "bg-kumo-fill text-kumo-inactive"
+								}`}
+							>
+								{chat.isPending ? (
+									<motion.span
+										className="h-3.5 w-3.5 rounded-full border-2 border-kumo-brand border-t-transparent"
+										animate={{ rotate: 360 }}
+										transition={{ duration: 0.8, repeat: Infinity, ease: "linear" }}
+									/>
+								) : (
+									<ArrowUpIcon size={16} weight="bold" />
+								)}
+							</motion.button>
+						</div>
+					</div>
 				</div>
 			</form>
+
+			<Modal
+				open={!!toDelete}
+				onOpenChange={(o) => !o && setToDelete(null)}
+				tone="danger"
+				icon={<TrashIcon size={20} weight="duotone" />}
+				title="Apagar esta conversa?"
+				description={toDelete ? `"${toDelete.title || "Conversa"}" será removida do histórico. Isso não pode ser desfeito.` : undefined}
+				footer={
+					<>
+						<Button variant="secondary" onClick={() => setToDelete(null)}>
+							Cancelar
+						</Button>
+						<Button
+							variant="destructive"
+							onClick={() => {
+								if (toDelete) remove(mailboxId, toDelete.id);
+								setToDelete(null);
+							}}
+						>
+							Apagar
+						</Button>
+					</>
+				}
+			/>
 		</motion.aside>
 	);
 }
