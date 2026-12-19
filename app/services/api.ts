@@ -3,8 +3,6 @@
 //     https://opensource.org/licenses/Apache-2.0
 
 import type {
-	AiKeyInfo,
-	AiModelInfo,
 	AiSettingsUpdate,
 	AiSettingsView,
 	AiUsageSummary,
@@ -164,11 +162,9 @@ const api = {
 		put<Email>(`/api/v1/mailboxes/${mailboxId}/emails/${id}`, data),
 	deleteEmail: (mailboxId: string, id: string) =>
 		del<void>(`/api/v1/mailboxes/${mailboxId}/emails/${id}`),
-	// IA (OpenRouter)
+	// IA (Workers AI)
 	getAiSettings: () => get<AiSettingsView>("/api/v1/ai/settings"),
 	updateAiSettings: (update: AiSettingsUpdate) => put<AiSettingsView>("/api/v1/ai/settings", update),
-	getAiModels: () => get<AiModelInfo[]>("/api/v1/ai/models"),
-	getAiKeyInfo: () => get<AiKeyInfo>("/api/v1/ai/key"),
 	getAiUsage: (mailboxId: string, days: number) =>
 		get<AiUsageSummary>(`/api/v1/mailboxes/${mailboxId}/ai/usage?days=${days}`),
 	// Gmail (API do Gmail via OAuth)

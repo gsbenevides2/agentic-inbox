@@ -31,8 +31,6 @@ export const queryKeys = {
 	gmailClient: ["gmail-client"] as const,
 	ai: {
 		settings: ["ai", "settings"] as const,
-		models: ["ai", "models"] as const,
-		key: ["ai", "key"] as const,
 		usage: (mailboxId: string, days: number) => ["ai", "usage", mailboxId, days] as const,
 	},
 };

@@ -1,61 +1,33 @@
 /**
  * Tipos compartilhados entre o frontend e o worker para o assistente de IA
- * (OpenRouter): configurações, catálogo de modelos e painel de consumo.
+ * (Workers AI): configurações, catálogo de modelos e painel de consumo.
  */
 
-export const DEFAULT_AI_MODEL = "anthropic/claude-sonnet-5.5";
+export const DEFAULT_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
-/** Cotação usada se a consulta automática falhar e não houver valor manual. */
-export const FALLBACK_USD_BRL = 5.5;
+/** Modelos do Workers AI com suporte a chamada de ferramentas (o assistente depende disso). */
+export const AI_MODELS: AiModelInfo[] = [
+	{ id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", name: "Llama 3.3 70B (rápido)", contextLength: 24_000 },
+	{ id: "@cf/meta/llama-4-scout-17b-16e-instruct", name: "Llama 4 Scout 17B", contextLength: 131_000 },
+	{ id: "@cf/mistralai/mistral-small-3.1-24b-instruct", name: "Mistral Small 3.1 24B", contextLength: 128_000 },
+	{ id: "@cf/openai/gpt-oss-120b", name: "GPT-OSS 120B", contextLength: 128_000 },
+	{ id: "@cf/openai/gpt-oss-20b", name: "GPT-OSS 20B", contextLength: 128_000 },
+	{ id: "@cf/qwen/qwen3-30b-a3b-fp8", name: "Qwen3 30B", contextLength: 32_768 },
+];
 
-/** O que o frontend enxerga: a chave nunca volta inteira. */
+/** O que o frontend enxerga. */
 export type AiSettingsView = {
-	hasKey: boolean;
-	/** Últimos 4 caracteres da chave salva, só para identificação. */
-	keyHint: string;
 	model: string;
-	/** Cotação manual USD→BRL; 0 = usar a cotação automática. */
-	usdBrlManual: number;
 };
 
 export type AiSettingsUpdate = {
-	/** Nova chave. Omitida = mantém a atual. String vazia = remove. */
-	apiKey?: string;
 	model?: string;
-	usdBrlManual?: number;
 };
 
 export type AiModelInfo = {
 	id: string;
 	name: string;
 	contextLength: number | null;
-	/** USD por 1 milhão de tokens. */
-	promptPerM: number;
-	completionPerM: number;
-	supportsTools: boolean;
-	created: number;
-};
-
-export type AiKeyInfo = {
-	label: string;
-	/** Gasto total acumulado da chave, em USD. */
-	usage: number;
-	usageDaily: number;
-	usageWeekly: number;
-	usageMonthly: number;
-	/** Limite de crédito da chave, em USD (null = sem limite). */
-	limit: number | null;
-	limitRemaining: number | null;
-	isFreeTier: boolean;
-};
-
-export type AiFxRate = {
-	/** Cotação em uso (BRL por 1 USD). */
-	rate: number;
-	source: "manual" | "auto" | "fallback";
-	/** Cotação automática mais recente, se obtida. */
-	auto: number | null;
-	updatedAt: string | null;
 };
 
 export type AiUsageTotals = {
@@ -85,5 +57,4 @@ export type AiUsageSummary = {
 	byModel: AiUsageByModel[];
 	byDay: AiUsageByDay[];
 	recent: AiUsageRecent[];
-	fx: AiFxRate;
 };

@@ -20,6 +20,10 @@
 		// Sincroniza o Gmail das caixas conectadas a cada 5 minutos.
 		"crons": ["*/5 * * * *"]
 	},
+	// Workers AI: o assistente usa este binding, sem chave de API.
+	"ai": {
+		"binding": "AI"
+	},
 	"send_email": [
 		{
 			"name": "EMAIL",

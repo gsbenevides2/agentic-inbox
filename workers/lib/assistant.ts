@@ -5,17 +5,15 @@
 /**
  * Assistente de IA da caixa de e-mail.
  *
- * Laço de ferramentas sobre o OpenRouter (SDK oficial, chat completions). O modelo lê,
+ * Laço de ferramentas sobre o Workers AI (binding `AI`, formato OpenAI de chat). O modelo lê,
  * busca e escreve rascunhos, mas NÃO tem ferramenta de envio: enviar é sempre
  * um clique do usuário sobre o rascunho exibido no chat.
  */
 
-import type { ChatFunctionTool, ChatMessages, ChatUsage } from "@openrouter/sdk/models";
 import { Folders } from "../../shared/folders";
 import type { Env } from "../types";
 import { getAiSettings } from "./ai-settings";
 import { getFullEmail, getMailboxStub, textToHtml } from "./email-helpers";
-import { createOpenRouter } from "./openrouter";
 import { toolDraftEmail, toolListEmails, toolUpdateDraft } from "./tools";
 
 const MAX_STEPS = 8;
@@ -24,13 +22,15 @@ const MAX_TOOL_RESULT_CHARS = 12_000;
 const BODY_LIMIT = 6_000;
 const MAX_LIMIT = 50;
 
-type Message = ChatMessages;
+type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
+type Message =
+	| { role: "system" | "user"; content: string }
+	| { role: "assistant"; content: string; tool_calls?: ToolCall[] }
+	| { role: "tool"; tool_call_id: string; content: string };
 
-/** Falta de chave: a rota traduz para 503 com instrução para configurar. */
-export class AssistantNotConfiguredError extends Error {
-	constructor() {
-		super("Configure a chave do OpenRouter em Configurações › IA para usar o assistente.");
-	}
+/** Mensagem legível a partir de um erro do Workers AI. */
+export function describeAiError(err: unknown): string {
+	return (err as Error)?.message || "Falha ao consultar o Workers AI.";
 }
 
 export interface AssistantTurn {
@@ -130,8 +130,8 @@ const TOOL_DEFS: ToolDef[] = [
 	},
 ];
 
-const TOOLS: ChatFunctionTool[] = TOOL_DEFS.map((t) => ({
-	type: "function",
+const TOOLS = TOOL_DEFS.map((t) => ({
+	type: "function" as const,
 	function: { name: t.name, description: t.description, parameters: t.input_schema },
 }));
 
@@ -288,9 +288,6 @@ export async function runAssistantTurn(
 	userMessage: string,
 ): Promise<AssistantTurn> {
 	const settings = await getAiSettings(env);
-	if (!settings.apiKey) throw new AssistantNotConfiguredError();
-
-	const client = createOpenRouter(env, settings.apiKey);
 	// O id da caixa é o próprio endereço de e-mail.
 	const system: Message = { role: "system", content: SYSTEM_PROMPT(mailboxId) };
 
@@ -299,37 +296,17 @@ export async function runAssistantTurn(
 	const stub = getMailboxStub(env, mailboxId) as unknown as { recordAiUsage: (row: UsageRow) => Promise<void> };
 
 	for (let step = 0; step < MAX_STEPS; step++) {
-		const response = await client.chat.send({
-			chatRequest: {
-				model: settings.model,
-				messages: [system, ...messages],
-				tools: TOOLS,
-				maxTokens: 4000,
-				stream: false,
-			},
-		});
+		const res = await runModel(env, settings.model, [system, ...messages]);
 
 		// Cada chamada ao modelo conta no painel de consumo, mesmo que o turno falhe depois.
-		await recordUsage(stub, response.model || settings.model, response.usage);
+		await recordUsage(stub, settings.model, res.usage);
 
-		const choice = response.choices[0];
-		const msg = choice?.message;
-		if (!choice || !msg) return finish(messages, "O modelo não devolveu resposta.", ctx);
+		const { text, toolCalls } = res;
+		messages.push({ role: "assistant", content: text, ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}) });
 
-		const text = contentToText(msg.content);
-		const toolCalls = msg.toolCalls ?? [];
-		messages.push({
-			role: "assistant",
-			content: text,
-			...(toolCalls.length > 0 ? { toolCalls } : {}),
-		});
-
-		if (choice.finishReason === "content_filter" || msg.refusal) {
-			return finish(messages, msg.refusal || "Não posso ajudar com este pedido.", ctx);
-		}
 		if (toolCalls.length === 0) {
-			const note = choice.finishReason === "length" ? "\n\n(Resposta cortada pelo limite de tamanho.)" : "";
-			return finish(messages, text + note, ctx);
+			const note = res.finishReason === "length" ? "\n\n(Resposta cortada pelo limite de tamanho.)" : "";
+			return finish(messages, (text || "O modelo não devolveu resposta.") + note, ctx);
 		}
 
 		for (const call of toolCalls) {
@@ -348,7 +325,7 @@ export async function runAssistantTurn(
 			}
 			let content = JSON.stringify(output);
 			if (content.length > MAX_TOOL_RESULT_CHARS) content = `${content.slice(0, MAX_TOOL_RESULT_CHARS)}…[truncado]`;
-			messages.push({ role: "tool", toolCallId: call.id, content });
+			messages.push({ role: "tool", tool_call_id: call.id, content });
 		}
 	}
 
@@ -357,34 +334,61 @@ export async function runAssistantTurn(
 
 type UsageRow = { model: string; promptTokens: number; completionTokens: number; costUsd: number };
 
-async function recordUsage(
-	stub: { recordAiUsage: (row: UsageRow) => Promise<void> },
-	model: string,
-	usage: ChatUsage | undefined,
-) {
+type ModelResult = {
+	text: string;
+	toolCalls: ToolCall[];
+	finishReason?: string;
+	usage?: { prompt_tokens?: number; completion_tokens?: number };
+};
+
+/**
+ * Chama o modelo e normaliza as duas formas de resposta do Workers AI: o formato
+ * OpenAI (`choices`, modelos novos) e o legado (`response` + `tool_calls` sem id).
+ */
+async function runModel(env: Env, model: string, messages: Message[]): Promise<ModelResult> {
+	// Os tipos gerados do binding só conhecem os modelos do catálogo; o nosso vem de uma lista fixa.
+	const res = (await (env.AI as unknown as { run: (m: string, i: unknown) => Promise<any> }).run(model, {
+		messages,
+		tools: TOOLS,
+		max_tokens: 4000,
+	})) as any;
+
+	const choice = res?.choices?.[0];
+	const raw: any[] = (choice ? choice.message?.tool_calls : res?.tool_calls) ?? [];
+	const content = choice ? choice.message?.content : res?.response;
+	return {
+		text: typeof content === "string" ? content.trim() : content ? JSON.stringify(content) : "",
+		finishReason: choice?.finish_reason,
+		usage: res?.usage,
+		toolCalls: raw.map((t) => {
+			const fn = t.function ?? t;
+			// Mistral exige ids de 9 caracteres alfanuméricos.
+			return {
+				id: typeof t.id === "string" && t.id ? t.id : crypto.randomUUID().replace(/-/g, "").slice(0, 9),
+				type: "function" as const,
+				function: {
+					name: String(fn.name),
+					arguments: typeof fn.arguments === "string" ? fn.arguments : JSON.stringify(fn.arguments ?? {}),
+				},
+			};
+		}),
+	};
+}
+
+async function recordUsage(stub: { recordAiUsage: (row: UsageRow) => Promise<void> }, model: string, usage: ModelResult["usage"]) {
 	if (!usage) return;
 	try {
+		// O Workers AI cobra em neurons, sem custo em USD por requisição: costUsd fica 0.
 		await stub.recordAiUsage({
 			model,
-			promptTokens: usage.promptTokens ?? 0,
-			completionTokens: usage.completionTokens ?? 0,
-			costUsd: typeof usage.cost === "number" ? usage.cost : 0,
+			promptTokens: usage.prompt_tokens ?? 0,
+			completionTokens: usage.completion_tokens ?? 0,
+			costUsd: 0,
 		});
 	} catch (err) {
 		// Falha ao registrar consumo não pode derrubar a resposta ao usuário.
 		console.error("Falha ao registrar consumo de IA:", err);
 	}
-}
-
-function contentToText(content: unknown): string {
-	if (typeof content === "string") return content.trim();
-	if (Array.isArray(content)) {
-		return content
-			.map((part) => (part && typeof part === "object" && "text" in part ? String((part as { text: unknown }).text) : ""))
-			.join("")
-			.trim();
-	}
-	return "";
 }
 
 function finish(messages: Message[], reply: string, ctx: ToolContext): AssistantTurn {

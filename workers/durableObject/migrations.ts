@@ -204,7 +204,7 @@ export const mailboxMigrations: Migration[] = [
         `,
 	},
 	{
-		// Consumo do assistente de IA (tokens e custo por requisição ao OpenRouter).
+		// Consumo do assistente de IA (tokens e custo por requisição ao modelo).
 		name: "10_add_ai_usage",
 		sql: `
             CREATE TABLE IF NOT EXISTS ai_usage (
