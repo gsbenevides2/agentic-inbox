@@ -33,6 +33,7 @@ import {
 	useAssistantStore,
 } from "~/hooks/useAssistantStore";
 import api from "~/services/api";
+import { imagesFrom, imageToDataUrl } from "~/lib/image";
 
 const SUGGESTIONS = [
 	"Faça um resumo da minha caixa: o que está pendente?",
@@ -154,6 +155,9 @@ function MessageItem({ item, mailboxId }: { item: AssistantItem; mailboxId: stri
 	if (item.role === "user") {
 		return (
 			<div className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-kumo-brand px-3 py-2 text-[13.5px] text-white">
+				{item.images?.map((src, i) => (
+					<img key={i} src={src} alt="" className="mb-2 max-h-48 rounded-lg" />
+				))}
 				{item.text}
 			</div>
 		);
@@ -213,15 +217,17 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 	const [toDelete, setToDelete] = useState<Conversation | null>(null);
 	const taRef = useRef<HTMLTextAreaElement>(null);
 	const [input, setInput] = useState("");
+	const [pics, setPics] = useState<string[]>([]);
 	const [full, setFull] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
 
 	const qc = useQueryClient();
 	const chat = useMutation({
-		mutationFn: ({ text, convId }: { text: string; convId: string }) =>
+		mutationFn: ({ text, convId, images }: { text: string; convId: string; images: string[] }) =>
 			api.assistantChat(mailboxId!, {
 				messages: useAssistantStore.getState().chats[mailboxId!]?.list.find((c) => c.id === convId)?.history ?? [],
 				userMessage: text,
+				images: images.length ? images : undefined,
 			}),
 		// A resposta volta para a conversa que a originou, mesmo que o usuário troque de conversa enquanto espera.
 		onSuccess: (turn, { convId }) => {
@@ -260,12 +266,19 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 
 	if (!mailboxId) return null;
 
+	const addImages = async (files: File[]) => {
+		const urls = await Promise.all(files.slice(0, 3 - pics.length).map((f) => imageToDataUrl(f).catch(() => null)));
+		setPics((p) => [...p, ...urls.filter((u): u is string => !!u)].slice(0, 3));
+	};
+
 	const send = (text: string) => {
-		const t = text.trim();
+		const t = text.trim() || (pics.length ? "Veja a imagem." : "");
 		if (!t || chat.isPending) return;
+		const images = pics;
 		setInput("");
+		setPics([]);
 		setShowHistory(false);
-		chat.mutate({ text: t, convId: addUser(mailboxId, t) });
+		chat.mutate({ text: t, convId: addUser(mailboxId, t, images), images });
 	};
 
 	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -431,14 +444,38 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 			>
 				<div className={`${col} p-3`}>
 					<div className="rounded-2xl bg-kumo-control ring-1 ring-kumo-line transition-shadow focus-within:ring-2 focus-within:ring-kumo-brand/60">
+						{pics.length > 0 && (
+							<div className="flex flex-wrap gap-2 px-3 pt-3">
+								{pics.map((src, i) => (
+									<div key={i} className="relative">
+										<img src={src} alt="" className="h-16 w-16 rounded-lg object-cover ring-1 ring-kumo-line" />
+										<button
+											type="button"
+											aria-label="Remover imagem"
+											onClick={() => setPics((p) => p.filter((_, j) => j !== i))}
+											className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-kumo-base text-xs ring-1 ring-kumo-line"
+										>
+											×
+										</button>
+									</div>
+								))}
+							</div>
+						)}
 						<textarea
 							ref={taRef}
+							onPaste={(e) => {
+								const imgs = imagesFrom(e.clipboardData.files);
+								if (imgs.length) {
+									e.preventDefault();
+									addImages(imgs);
+								}
+							}}
 							value={input}
 							onChange={(e) => setInput(e.target.value)}
 							onKeyDown={onKeyDown}
 							rows={1}
 							maxLength={4000}
-							placeholder="Pergunte algo sobre seus e-mails…"
+							placeholder="Pergunte algo ou cole uma imagem…"
 							aria-label="Mensagem para o assistente"
 							className="block max-h-40 w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-[13.5px] leading-relaxed text-kumo-default placeholder:text-kumo-inactive focus:outline-none"
 						/>
@@ -450,10 +487,10 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 							<motion.button
 								type="submit"
 								whileTap={{ scale: 0.88 }}
-								disabled={!input.trim() || chat.isPending}
+								disabled={(!input.trim() && pics.length === 0) || chat.isPending}
 								aria-label={chat.isPending ? "Aguardando resposta" : "Enviar mensagem"}
 								className={`ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 ${
-									input.trim() && !chat.isPending ? "bg-kumo-brand text-white" : "bg-kumo-fill text-kumo-inactive"
+									(input.trim() || pics.length > 0) && !chat.isPending ? "bg-kumo-brand text-white" : "bg-kumo-fill text-kumo-inactive"
 								}`}
 							>
 								{chat.isPending ? (

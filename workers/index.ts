@@ -411,6 +411,7 @@ app.delete("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 const AssistantBody = z.object({
 	messages: z.array(z.any()).max(200),
 	userMessage: z.string().trim().min(1).max(4000),
+	images: z.array(z.string().regex(/^data:image\/(jpeg|png|webp);base64,/).max(1_500_000)).max(3).optional(),
 });
 
 app.post("/api/v1/mailboxes/:mailboxId/assistant", async (c: AppContext) => {
@@ -418,7 +419,7 @@ app.post("/api/v1/mailboxes/:mailboxId/assistant", async (c: AppContext) => {
 	if (!parsed.success) return c.json({ error: "Mensagem inválida." }, 400);
 	const mailboxId = decodeURIComponent(c.req.param("mailboxId") ?? "");
 	try {
-		const turn = await runAssistantTurn(c.env, mailboxId, parsed.data.messages, parsed.data.userMessage);
+		const turn = await runAssistantTurn(c.env, mailboxId, parsed.data.messages, parsed.data.userMessage, parsed.data.images);
 		return c.json(turn);
 	} catch (err) {
 		console.error("Falha no assistente (Workers AI):", err);

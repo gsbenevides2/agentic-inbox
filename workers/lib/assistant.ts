@@ -25,9 +25,12 @@ const MAX_LIMIT = 50;
 
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 type Message =
-	| { role: "system" | "user"; content: string }
+	| { role: "system"; content: string }
+	| { role: "user"; content: string | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] }
 	| { role: "assistant"; content: string; tool_calls?: ToolCall[] }
 	| { role: "tool"; tool_call_id: string; content: string };
+
+export const VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
 
 /** Mensagem legível a partir de um erro do Workers AI. */
 export function describeAiError(err: unknown): string {
@@ -170,7 +173,7 @@ function trimHistory(messages: Message[]): Message[] {
 		trimmed = trimmed.slice(1);
 	}
 	// O histórico precisa começar com uma mensagem de texto do usuário.
-	while (trimmed.length > 0 && !(trimmed[0].role === "user" && typeof trimmed[0].content === "string")) {
+	while (trimmed.length > 0 && !(trimmed[0].role === "user" && (typeof trimmed[0].content === "string" || Array.isArray(trimmed[0].content)))) {
 		trimmed = trimmed.slice(1);
 	}
 	return trimmed;
@@ -317,20 +320,26 @@ export async function runAssistantTurn(
 	mailboxId: string,
 	history: Message[],
 	userMessage: string,
+	images: string[] = [],
 ): Promise<AssistantTurn> {
 	const settings = await getAiSettings(env);
 	// O id da caixa é o próprio endereço de e-mail.
 	const system: Message = { role: "system", content: SYSTEM_PROMPT(mailboxId) };
 
-	const messages: Message[] = trimHistory([...history, { role: "user", content: userMessage }]);
+	// Com imagens, o turno usa um modelo com visão (o escolhido pode não ter).
+	const model = images.length > 0 ? VISION_MODEL : settings.model;
+	const content = images.length > 0
+		? [{ type: "text" as const, text: userMessage }, ...images.map((url) => ({ type: "image_url" as const, image_url: { url } }))]
+		: userMessage;
+	const messages: Message[] = trimHistory([...history, { role: "user", content }]);
 	const ctx: ToolContext = { env, mailboxId, drafts: new Set(), trace: [] };
 	const stub = getMailboxStub(env, mailboxId) as unknown as { recordAiUsage: (row: UsageRow) => Promise<void> };
 
 	for (let step = 0; step < MAX_STEPS; step++) {
-		const res = await runModel(env, settings.model, [system, ...messages]);
+		const res = await runModel(env, model, [system, ...messages]);
 
 		// Cada chamada ao modelo conta no painel de consumo, mesmo que o turno falhe depois.
-		await recordUsage(stub, settings.model, res.usage);
+		await recordUsage(stub, model, res.usage);
 
 		const { text, toolCalls } = res;
 		messages.push({ role: "assistant", content: text, ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}) });
@@ -424,8 +433,14 @@ async function recordUsage(stub: { recordAiUsage: (row: UsageRow) => Promise<voi
 }
 
 function finish(messages: Message[], reply: string, ctx: ToolContext): AssistantTurn {
+	// As imagens não voltam ao histórico (pesadas); ficam só como nota no texto.
+	const light = messages.map((m): Message =>
+		m.role === "user" && Array.isArray(m.content)
+			? { role: "user", content: m.content.map((p) => (p.type === "text" ? p.text : "[imagem]")).join(" ") }
+			: m,
+	);
 	return {
-		messages: trimHistory(messages),
+		messages: trimHistory(light),
 		reply: reply || "(sem resposta)",
 		trace: ctx.trace,
 		drafts: [...ctx.drafts],

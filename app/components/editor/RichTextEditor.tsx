@@ -2,6 +2,7 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
+import { imagesFrom, imageToDataUrl } from "~/lib/image";
 import {
 	ArrowClockwiseIcon,
 	ArrowCounterClockwiseIcon,
@@ -523,7 +524,19 @@ export default function RichTextEditor({
 		],
 		content: value,
 		editorProps: {
-			handlePaste: (_view, event) => {
+			handlePaste: (view, event) => {
+				// Imagem na área de transferência (print, cópia de imagem): entra no corpo e vira anexo embutido ao enviar.
+				const imgs = imagesFrom(event.clipboardData?.files);
+				if (imgs.length) {
+					event.preventDefault();
+					for (const f of imgs) {
+						imageToDataUrl(f, 1600).then((src) => {
+							const node = view.state.schema.nodes.image?.create({ src });
+							if (node) view.dispatch(view.state.tr.replaceSelectionWith(node));
+						});
+					}
+					return true;
+				}
 				if (!complexPasteRef.current) return false;
 				const text = event.clipboardData?.getData("text/plain") ?? "";
 				const html = event.clipboardData?.getData("text/html") ?? "";

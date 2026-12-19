@@ -3,9 +3,11 @@
 //     https://opensource.org/licenses/Apache-2.0
 
 import { Button } from "@cloudflare/kumo";
-import { CodeIcon, DownloadSimpleIcon, ImageIcon } from "@phosphor-icons/react";
+import { CodeIcon, CopyIcon, DownloadSimpleIcon, ImageIcon } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
+import { SegmentedControl } from "~/components/ui/Field";
 import Modal from "~/components/ui/Modal";
-import { downloadFile } from "~/lib/utils";
+import { downloadFile, htmlToPlainText } from "~/lib/utils";
 import type { Email } from "~/types";
 
 interface PreviewImage {
@@ -51,6 +53,16 @@ function getSourceHeaders(msg: Email): { key: string; value: string }[] {
 
 export default function EmailPanelDialogs({ sourceViewEmail, previewImage, onCloseSource, onClosePreview }: EmailPanelDialogsProps) {
 	const sourceHeaders = sourceViewEmail ? getSourceHeaders(sourceViewEmail) : [];
+	const [tab, setTab] = useState<"headers" | "html" | "text">("headers");
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		setTab("headers");
+		setCopied(false);
+	}, [sourceViewEmail?.id]);
+	// Conteúdo bruto como foi recebido (HTML) e a versão em texto puro.
+	const rawBody = sourceViewEmail?.body ?? "";
+	const rawText = rawBody ? htmlToPlainText(rawBody) : "";
+	const shown = tab === "html" ? rawBody : rawText;
 
 	return (
 		<>
@@ -60,17 +72,50 @@ export default function EmailPanelDialogs({ sourceViewEmail, previewImage, onClo
 				width="lg"
 				tone="neutral"
 				icon={<CodeIcon size={20} />}
-				title="Cabeçalhos da mensagem"
+				title="Código-fonte da mensagem"
 				description={sourceViewEmail?.subject || "(sem assunto)"}
 				bodyClassName="!px-0 !pb-0"
 				footer={
-					<Button variant="secondary" onClick={onCloseSource}>
-						Fechar
-					</Button>
+					<>
+						{tab !== "headers" && (
+							<Button
+								variant="secondary"
+								icon={<CopyIcon size={15} />}
+								onClick={async () => {
+									await navigator.clipboard.writeText(shown);
+									setCopied(true);
+									setTimeout(() => setCopied(false), 1500);
+								}}
+							>
+								{copied ? "Copiado" : "Copiar"}
+							</Button>
+						)}
+						<Button variant="secondary" onClick={onCloseSource}>
+							Fechar
+						</Button>
+					</>
 				}
 			>
+				<div className="px-6 pb-3">
+					<SegmentedControl
+						size="xs"
+						value={tab}
+						onChange={setTab}
+						options={[
+							{ value: "headers", label: "Cabeçalhos" },
+							{ value: "html", label: "HTML" },
+							{ value: "text", label: "Texto" },
+						]}
+					/>
+				</div>
 				<div className="max-h-[60vh] overflow-y-auto border-t border-kumo-line">
-					{sourceHeaders.length === 0 ? (
+					{tab !== "headers" ? (
+						shown ? (
+							<pre className="whitespace-pre-wrap break-all px-6 py-3 font-mono text-xs leading-relaxed text-kumo-strong">{shown}</pre>
+						) : (
+							<p className="py-8 text-center text-sm text-kumo-subtle">Esta mensagem não tem conteúdo.</p>
+						)
+					) : sourceHeaders.length === 0 ? (
 						<p className="py-8 text-center text-sm text-kumo-subtle">Nenhum cabeçalho disponível para este e-mail.</p>
 					) : (
 						<table className="w-full border-collapse text-xs">

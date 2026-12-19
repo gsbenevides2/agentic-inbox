@@ -13,6 +13,7 @@ export interface AssistantItem {
 	id: string;
 	role: "user" | "assistant" | "error";
 	text: string;
+	images?: string[];
 	trace?: string[];
 	drafts?: string[];
 }
@@ -48,7 +49,7 @@ interface AssistantState {
 	setPlacement: (placement: AssistantPlacement) => void;
 
 	/** Adiciona a mensagem à conversa ativa (criando uma se preciso) e devolve o id dela. */
-	addUser: (mailboxId: string, text: string) => string;
+	addUser: (mailboxId: string, text: string, images?: string[]) => string;
 	finishTurn: (mailboxId: string, convId: string, turn: AssistantTurnResponse) => void;
 	addError: (mailboxId: string, convId: string, message: string) => void;
 	/** Começa uma conversa nova; a anterior continua no histórico. */
@@ -81,7 +82,7 @@ export const useAssistantStore = create<AssistantState>()(
 			setSide: (side) => set({ side }),
 			setPlacement: (placement) => set({ placement }),
 
-			addUser: (mailboxId, text) => {
+			addUser: (mailboxId, text, images) => {
 				let chats = get().chats[mailboxId] ?? emptyChats();
 				let id = chats.activeId;
 				if (!id || !chats.list.some((c) => c.id === id)) {
@@ -92,7 +93,7 @@ export const useAssistantStore = create<AssistantState>()(
 				chats = updateConv(chats, id, (c) => ({
 					...c,
 					title: c.items.length === 0 ? text.slice(0, 60) : c.title,
-					items: [...c.items, { id: newId(), role: "user", text }],
+					items: [...c.items, { id: newId(), role: "user", text, ...(images?.length ? { images } : {}) }],
 				}));
 				set((s) => ({ chats: { ...s.chats, [mailboxId]: chats } }));
 				return id;

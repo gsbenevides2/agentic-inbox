@@ -331,7 +331,15 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 		const bccRecipients = splitEmailList(bcc);
 		const fromName = currentMailbox.settings?.fromName || currentMailbox.name;
 		const from = fromName && fromName !== currentMailbox.email ? { email: currentMailbox.email, name: fromName } : currentMailbox.email;
-		const html = body.trim() ? (format === "rich" ? wrapRichHtml(body) : body) : "";
+		let html = body.trim() ? (format === "rich" ? wrapRichHtml(body) : body) : "";
+		// Imagens coladas (data:) viram anexos embutidos referenciados por cid:, que os clientes de e-mail exibem.
+		const inline: { content: string; filename: string; type: string; disposition: "inline"; contentId: string }[] = [];
+		html = html.replace(/(<img\b[^>]*?\ssrc=")data:(image\/[\w+.-]+);base64,([^"]+)"/gi, (_m, pre, type, content) => {
+			const n = inline.length + 1;
+			const contentId = `img${n}-${Date.now().toString(36)}@inbox`;
+			inline.push({ content, filename: `imagem-${n}.${type.split("/")[1].replace("jpeg", "jpg")}`, type, disposition: "inline", contentId });
+			return `${pre}cid:${contentId}"`;
+		});
 		const emailData = {
 			to: toEmailListValue(toRecipients),
 			cc: toEmailListValue(ccRecipients),
@@ -340,8 +348,8 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 			subject: subject.trim() || "(sem assunto)",
 			html: html || undefined,
 			text: (body.trim() ? htmlToPlainText(body) : "") || " ",
-			attachments: attachments.length
-				? attachments.map((a) => ({ content: a.content, filename: a.filename, type: a.type, disposition: "attachment" as const }))
+			attachments: attachments.length || inline.length
+				? [...attachments.map((a) => ({ content: a.content, filename: a.filename, type: a.type, disposition: "attachment" as const })), ...inline]
 				: undefined,
 			tracking: { opens: trackOpens },
 		};
