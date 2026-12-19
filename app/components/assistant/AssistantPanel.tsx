@@ -13,6 +13,7 @@ import {
 	XIcon,
 } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
+import MarkdownIt from "markdown-it";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useParams } from "react-router";
 import DraftCard from "~/components/assistant/DraftCard";
@@ -75,9 +76,10 @@ function MessageItem({ item, mailboxId }: { item: AssistantItem; mailboxId: stri
 				</div>
 			)}
 			{item.text && (
-				<div className="max-w-[92%] whitespace-pre-wrap rounded-2xl rounded-bl-md bg-kumo-fill px-3 py-2 text-[13.5px] leading-relaxed text-kumo-default">
-					{item.text}
-				</div>
+				<div
+					className="max-w-[92%] rounded-2xl rounded-bl-md bg-kumo-fill px-3 py-2 text-[13.5px] leading-relaxed text-kumo-default [&_a]:underline [&_code]:rounded [&_code]:bg-kumo-recessed [&_code]:px-1 [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p:not(:last-child)]:mb-2 [&_pre]:overflow-x-auto [&_table]:text-xs [&_td]:border [&_td]:px-2 [&_th]:border [&_th]:px-2 [&_ul]:list-disc [&_ul]:pl-5"
+					dangerouslySetInnerHTML={{ __html: md.render(item.text) }}
+				/>
 			)}
 			{item.drafts?.map((id) => (
 				<DraftCard key={id} mailboxId={mailboxId} draftId={id} />
@@ -90,6 +92,9 @@ function MessageItem({ item, mailboxId }: { item: AssistantItem; mailboxId: stri
  * Chat com o assistente de IA. Pode ficar flutuando no canto ou acoplado à
  * esquerda ou à direita da tela. `placement` e `side` vêm do store.
  */
+// html:false descarta HTML cru do modelo (e de e-mails citados); o markdown-it também barra links javascript:.
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
+
 export default function AssistantPanel({ placement, side }: { placement: AssistantPlacement; side: AssistantSide }) {
 	const { mailboxId } = useParams<{ mailboxId: string }>();
 	const conversation = useAssistantStore((s) => (mailboxId ? s.conversations[mailboxId] : undefined));
