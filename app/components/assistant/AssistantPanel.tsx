@@ -77,7 +77,7 @@ function MessageItem({ item, mailboxId }: { item: AssistantItem; mailboxId: stri
 			)}
 			{item.text && (
 				<div
-					className="max-w-[92%] rounded-2xl rounded-bl-md bg-kumo-fill px-3 py-2 text-[13.5px] leading-relaxed text-kumo-default [&_a]:underline [&_code]:rounded [&_code]:bg-kumo-recessed [&_code]:px-1 [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p:not(:last-child)]:mb-2 [&_pre]:overflow-x-auto [&_table]:text-xs [&_td]:border [&_td]:px-2 [&_th]:border [&_th]:px-2 [&_ul]:list-disc [&_ul]:pl-5"
+					className="max-w-[92%] rounded-2xl rounded-bl-md bg-kumo-fill px-3 py-2 text-[13.5px] leading-relaxed text-kumo-default [&_a]:underline [&_code]:rounded [&_code]:bg-kumo-recessed [&_code]:px-1 [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p:not(:last-child)]:mb-2 [&_pre]:overflow-x-auto [&_table]:my-1 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-kumo-line [&_td]:px-2 [&_td]:py-1 [&_td]:align-top [&_th]:border [&_th]:border-kumo-line [&_th]:bg-kumo-recessed [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_ul]:list-disc [&_ul]:pl-5"
 					dangerouslySetInnerHTML={{ __html: md.render(item.text) }}
 				/>
 			)}
