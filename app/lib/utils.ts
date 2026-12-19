@@ -184,7 +184,8 @@ export function rewriteInlineImages(
 	if (!body || !attachments?.length) return body;
 	let result = body;
 	for (const att of attachments) {
-		if (att.disposition === "inline" && att.content_id) {
+		// Gmail e outros marcam imagens embutidas como "attachment" mesmo com Content-ID; o que vale é o cid: no HTML.
+		if (att.content_id) {
 			const url = `/api/v1/mailboxes/${mailboxId}/emails/${emailId}/attachments/${att.id}`;
 			// Strip angle brackets from content_id if present
 			const cid = att.content_id.startsWith("<")

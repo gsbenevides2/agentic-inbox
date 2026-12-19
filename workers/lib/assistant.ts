@@ -101,6 +101,21 @@ const TOOL_DEFS: ToolDef[] = [
 		},
 	},
 	{
+		name: "describe_image",
+		description:
+			"Lê/descreve uma imagem anexada a um e-mail (PNG, JPEG, WebP até 3 MB) com um modelo de visão. Use os ids de read_email (email_id e attachment_id). Passe 'question' para perguntar algo específico (ex.: transcrever o texto, ler um erro de print).",
+		input_schema: {
+			type: "object",
+			properties: {
+				email_id: { type: "string" },
+				attachment_id: { type: "string" },
+				question: { type: "string" },
+			},
+			required: ["email_id", "attachment_id"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "mark_read",
 		description:
 			"Marca e-mails como lidos (ou como não lidos, com read=false) pelos ids. Só use quando o usuário pedir. Para marcar vários, busque primeiro com search_emails e passe os ids encontrados (até 100 por chamada).",
@@ -202,6 +217,7 @@ type SearchStub = {
 	countSearchResults: (options: Record<string, unknown>) => Promise<number>;
 	getFolders: () => Promise<{ id: string; name: string; unreadCount: number }[]>;
 	getEmail: (id: string) => Promise<Record<string, unknown> | null>;
+	getAttachment: (id: string) => Promise<unknown>;
 	getEmails: (options: Record<string, unknown>) => Promise<unknown>;
 	bulkUpdateEmails: (emailIds: string[], threadIds: string[], action: "read" | "unread") => Promise<false | { affected: number }>;
 };
@@ -257,8 +273,40 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: ToolCo
 			return {
 				...compactEmail(e),
 				cc: e.cc ?? null,
+				attachments: ((e.attachments as { id: string; filename: string; mimetype: string; size: number }[] | undefined) ?? []).map((a) => ({
+					attachment_id: a.id,
+					filename: a.filename,
+					type: a.mimetype,
+					size: a.size,
+				})),
 				body: e.body_text.length > BODY_LIMIT ? `${e.body_text.slice(0, BODY_LIMIT)}\n[…truncado]` : e.body_text,
 			};
+		}
+
+		case "describe_image": {
+			const emailId = String(input.email_id ?? "");
+			const attId = String(input.attachment_id ?? "");
+			const att = (await stub.getAttachment(attId)) as { email_id: string; filename: string; mimetype: string; size: number } | null;
+			if (!att || att.email_id !== emailId) return { error: "Anexo não encontrado neste e-mail." };
+			if (!/^image\/(png|jpe?g|webp)$/i.test(att.mimetype)) return { error: `Só leio PNG, JPEG e WebP (este é ${att.mimetype}).` };
+			if (att.size > 3_000_000) return { error: "Imagem grande demais (máx. 3 MB)." };
+			const obj = await ctx.env.BUCKET.get(`attachments/${emailId}/${attId}/${att.filename}`);
+			if (!obj) return { error: "Arquivo do anexo não encontrado." };
+			const bytes = new Uint8Array(await obj.arrayBuffer());
+			let bin = "";
+			for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+			const question = typeof input.question === "string" && input.question.trim() ? input.question.trim() : "Descreva a imagem e transcreva todo o texto visível.";
+			const res = await runModel(ctx.env, VISION_MODEL, [
+				{
+					role: "user",
+					content: [
+						{ type: "text", text: question },
+						{ type: "image_url", image_url: { url: `data:${att.mimetype};base64,${btoa(bin)}` } },
+					],
+				},
+			], false);
+			ctx.trace.push({ label: `Analisou a imagem ${att.filename}` });
+			return { filename: att.filename, answer: res.text || "(sem resposta do modelo)" };
 		}
 
 		case "mark_read": {
@@ -385,11 +433,11 @@ type ModelResult = {
  * Chama o modelo e normaliza as duas formas de resposta do Workers AI: o formato
  * OpenAI (`choices`, modelos novos) e o legado (`response` + `tool_calls` sem id).
  */
-async function runModel(env: Env, model: string, messages: Message[]): Promise<ModelResult> {
+async function runModel(env: Env, model: string, messages: Message[], withTools = true): Promise<ModelResult> {
 	// Os tipos gerados do binding só conhecem os modelos do catálogo; o nosso vem de uma lista fixa.
 	const res = (await (env.AI as unknown as { run: (m: string, i: unknown) => Promise<any> }).run(model, {
 		messages,
-		tools: TOOLS,
+		...(withTools ? { tools: TOOLS } : {}),
 		max_tokens: 4000,
 		temperature: 0.2,
 	})) as any;
