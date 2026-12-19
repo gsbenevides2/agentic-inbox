@@ -981,6 +981,34 @@ export class MailboxDO extends DurableObject<Env> {
 	}
 
 	/**
+	 * Contatos para autocompletar: todos os endereços de remetente/destinatário/cc/cco da caixa,
+	 * ordenados por frequência e recência. Calculado das mensagens existentes (sempre em dia, sem tabela extra).
+	 */
+	async suggestContacts(query: string, limit = 8): Promise<{ email: string; count: number }[]> {
+		const q = query.trim().toLowerCase();
+		const rows = this.ctx.storage.sql
+			.exec<{ sender: string | null; recipient: string | null; cc: string | null; bcc: string | null }>(
+				"SELECT sender, recipient, cc, bcc FROM emails ORDER BY date DESC LIMIT 5000",
+			)
+			.toArray();
+		const found = new Map<string, { count: number; order: number }>();
+		for (const r of rows) {
+			for (const field of [r.sender, r.recipient, r.cc, r.bcc]) {
+				for (const m of (field ?? "").toLowerCase().matchAll(/[^\s,;<>"']+@[^\s,;<>"']+\.[^\s,;<>"']+/g)) {
+					const e = found.get(m[0]);
+					if (e) e.count++;
+					else found.set(m[0], { count: 1, order: found.size });
+				}
+			}
+		}
+		return [...found]
+			.filter(([email]) => !q || email.includes(q))
+			.sort((a, b) => (a[0].startsWith(q) ? 0 : 1) - (b[0].startsWith(q) ? 0 : 1) || b[1].count - a[1].count || a[1].order - b[1].order)
+			.slice(0, limit)
+			.map(([email, v]) => ({ email, count: v.count }));
+	}
+
+	/**
 	 * Count total search results matching the given filters (for pagination).
 	 */
 	async countSearchResults(options: SearchFilterOptions) {

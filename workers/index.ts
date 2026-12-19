@@ -728,6 +728,11 @@ app.get("/api/v1/mailboxes/:mailboxId/search", async (c: AppContext) => {
 	return c.json({ emails, totalCount });
 });
 
+app.get("/api/v1/mailboxes/:mailboxId/contacts", async (c: AppContext) => {
+	const q = (c.req.query("q") ?? "").slice(0, 100);
+	return c.json(await c.var.mailboxStub.suggestContacts(q));
+});
+
 // -- Attachments ----------------------------------------------------
 
 app.get("/api/v1/mailboxes/:mailboxId/emails/:emailId/attachments/:attachmentId", async (c: AppContext) => {

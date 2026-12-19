@@ -190,6 +190,8 @@ const api = {
 	disconnectGmail: (mailboxId: string) =>
 		post<GmailSettingsView>(`/api/v1/mailboxes/${mailboxId}/gmail/disconnect`, {}),
 	syncGmail: (mailboxId: string) => post<GmailSyncResult>(`/api/v1/mailboxes/${mailboxId}/gmail/sync`, {}),
+	getContacts: (mailboxId: string, q: string) =>
+		get<{ email: string; count: number }[]>(`/api/v1/mailboxes/${mailboxId}/contacts?q=${encodeURIComponent(q)}`),
 	assistantChat: (mailboxId: string, body: { messages: unknown[]; userMessage: string; images?: string[] }) =>
 		post<AssistantTurnResponse>(`/api/v1/mailboxes/${mailboxId}/assistant`, body, { timeoutMs: 180_000 }),
 	bulkEmailAction: (

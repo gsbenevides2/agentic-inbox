@@ -1,3 +1,4 @@
+import RecipientInput from "~/components/RecipientInput";
 // Copyright (c) 2026 Cloudflare, Inc.
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
@@ -123,12 +124,12 @@ export default function ComposePanel() {
 			>
 				<div className="min-h-0 flex-1 overflow-y-auto">
 					<FieldRow label="Para" htmlFor="compose-to">
-						<input
+						<RecipientInput mailboxId={mailboxId!} value={to} onChange={setTo}
 							id="compose-to"
 							className={fieldInput}
 							placeholder="nome@exemplo.com, outro@exemplo.com"
-							value={to}
-							onChange={(e) => setTo(e.target.value)}
+							
+							
 							autoComplete="email"
 							autoFocus={!to}
 						/>
@@ -146,21 +147,21 @@ export default function ComposePanel() {
 					{showCcBcc && (
 						<motion.div key="ccbcc" variants={collapseVariants} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
 							<FieldRow label="Cc" htmlFor="compose-cc">
-								<input
+								<RecipientInput mailboxId={mailboxId!} value={cc} onChange={setCc}
 									id="compose-cc"
 									className={fieldInput}
 									placeholder="Separe vários endereços por vírgula"
-									value={cc}
-									onChange={(e) => setCc(e.target.value)}
+									
+									
 								/>
 							</FieldRow>
 							<FieldRow label="Cco" htmlFor="compose-bcc">
-								<input
+								<RecipientInput mailboxId={mailboxId!} value={bcc} onChange={setBcc}
 									id="compose-bcc"
 									className={fieldInput}
 									placeholder="Cópia oculta"
-									value={bcc}
-									onChange={(e) => setBcc(e.target.value)}
+									
+									
 								/>
 							</FieldRow>
 						</motion.div>
