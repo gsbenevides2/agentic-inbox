@@ -30,13 +30,14 @@ import {
 	resolveNotificationSettings,
 	resolveTrackingSettings,
 } from "shared/settings";
-import RichTextEditor from "~/components/editor/RichTextEditor";
+import EmailEditor from "~/components/editor/EmailEditor";
 import SettingsTabs from "~/components/SettingsTabs";
 import { Field, inputClass, SegmentedControl } from "~/components/ui/Field";
 import { Callout, Section } from "~/components/ui/SettingsParts";
 import { SwapIcon } from "~/components/ui/Micro";
 import { usePwa } from "~/hooks/usePwa";
 import { collapseVariants, springSoft, staggerContainer, staggerItem } from "~/lib/motion";
+import { type BodyFormat, isComplexHtml } from "~/lib/html";
 import { htmlToPlainText } from "~/lib/utils";
 import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
 import { useAppSettings, useTestGotify, useUpdateAppSettings } from "~/queries/settings";
@@ -131,6 +132,7 @@ export default function SettingsRoute() {
 	const [displayName, setDisplayName] = useState("");
 	const [signatureEnabled, setSignatureEnabled] = useState(false);
 	const [signatureHtml, setSignatureHtml] = useState("");
+	const [signatureFormat, setSignatureFormat] = useState<BodyFormat>("rich");
 	const [trackOpensDefault, setTrackOpensDefault] = useState(false);
 	const [notifications, setNotifications] = useState<MailboxNotificationSettings>(resolveNotificationSettings(null));
 	// Global
@@ -148,7 +150,10 @@ export default function SettingsRoute() {
 		const s = mailbox.settings ?? {};
 		setDisplayName(s.fromName || mailbox.name || "");
 		setSignatureEnabled(Boolean(s.signature?.enabled));
-		setSignatureHtml(s.signature?.html || (s.signature?.text ? `<p>${s.signature.text.replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p>` : ""));
+		const sigHtml = s.signature?.html || (s.signature?.text ? `<p>${s.signature.text.replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p>` : "");
+		setSignatureHtml(sigHtml);
+		// HTML que o editor visual perderia (tabelas, estilos) abre direto no modo HTML.
+		setSignatureFormat(isComplexHtml(sigHtml) ? "html" : "rich");
 		setTrackOpensDefault(resolveTrackingSettings(s.tracking).opens);
 		setNotifications(resolveNotificationSettings(s.notifications));
 		setMailboxBaseline(null);
@@ -329,8 +334,8 @@ export default function SettingsRoute() {
 					{/* Assinatura */}
 					<Section icon={<SignatureIcon size={20} weight="duotone" />} title="Assinatura" description="Adicionada automaticamente ao final de novas mensagens, respostas e encaminhamentos.">
 						<ToggleRow title="Usar assinatura" checked={signatureEnabled} onChange={setSignatureEnabled} />
-						<div className={`overflow-hidden rounded-xl ring-1 ring-kumo-line ${signatureEnabled ? "" : "pointer-events-none opacity-50"}`}>
-							<RichTextEditor value={signatureHtml} onChange={setSignatureHtml} compact minHeight={110} autoFocusStart={false} placeholder="Ex.: Seu nome · (11) 99999-9999 · seusite.com" />
+						<div className={signatureEnabled ? "" : "pointer-events-none opacity-50"}>
+							<EmailEditor value={signatureHtml} onChange={setSignatureHtml} format={signatureFormat} onFormatChange={setSignatureFormat} placeholder="Ex.: Seu nome · (11) 99999-9999 · seusite.com" />
 						</div>
 					</Section>
 
