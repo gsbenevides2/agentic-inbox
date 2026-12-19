@@ -17,6 +17,16 @@ export function useUpdateAiSettings() {
 	});
 }
 
+/** Busca no catálogo do Workers AI; só consulta com 2+ caracteres. */
+export function useAiModelSearch(q: string) {
+	return useQuery({
+		queryKey: queryKeys.ai.models(q),
+		queryFn: () => api.searchAiModels(q),
+		enabled: q.length >= 2,
+		staleTime: 10 * 60_000,
+	});
+}
+
 export function useAiUsage(mailboxId: string | undefined, days: number) {
 	return useQuery({
 		queryKey: mailboxId ? queryKeys.ai.usage(mailboxId, days) : ["ai", "usage", "none"],

@@ -31,6 +31,8 @@ export type AiModelInfo = {
 	id: string;
 	name: string;
 	contextLength: number | null;
+	/** Só preenchido na busca do catálogo. */
+	supportsTools?: boolean;
 };
 
 export type AiUsageTotals = {

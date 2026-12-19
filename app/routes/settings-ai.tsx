@@ -9,14 +9,14 @@ import {
 	RobotIcon,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { AI_MODELS, type AiModelInfo, type AiUsageSummary } from "shared/ai";
 import SettingsTabs from "~/components/SettingsTabs";
 import { inputClass, SegmentedControl } from "~/components/ui/Field";
 import { Callout, Section } from "~/components/ui/SettingsParts";
 import { staggerContainer } from "~/lib/motion";
-import { useAiSettings, useAiUsage, useUpdateAiSettings } from "~/queries/ai";
+import { useAiModelSearch, useAiSettings, useAiUsage, useUpdateAiSettings } from "~/queries/ai";
 
 export function meta() {
 	return [{ title: "Assistente de IA · CF Email" }];
@@ -46,6 +46,12 @@ function ModelSection() {
 	const settings = useAiSettings();
 	const update = useUpdateAiSettings();
 	const [custom, setCustom] = useState("");
+	const [debounced, setDebounced] = useState("");
+	useEffect(() => {
+		const t = setTimeout(() => setDebounced(custom.trim()), 250);
+		return () => clearTimeout(t);
+	}, [custom]);
+	const search = useAiModelSearch(debounced);
 	const current = settings.data?.model;
 
 	const choose = async (m: AiModelInfo) => {
@@ -77,7 +83,7 @@ function ModelSection() {
 					className={inputClass}
 					value={custom}
 					onChange={(e) => setCustom(e.target.value)}
-					placeholder="Outro modelo: @cf/… (ex.: @cf/moonshotai/kimi-k2.5)"
+					placeholder="Buscar outro modelo do Workers AI (ex.: kimi, qwen, gemma)"
 					aria-label="Id de outro modelo do Workers AI"
 					spellCheck={false}
 				/>
@@ -85,6 +91,31 @@ function ModelSection() {
 					Usar
 				</Button>
 			</form>
+			{debounced.length >= 2 && (
+				<ul className="max-h-64 divide-y divide-kumo-line overflow-y-auto rounded-xl ring-1 ring-kumo-line">
+					{search.isLoading && <li className="px-4 py-3"><Loader size="sm" /></li>}
+					{search.isError && <li className="px-4 py-3 text-sm text-kumo-subtle">{errMessage(search.error) ?? "Não foi possível buscar."}</li>}
+					{search.data?.length === 0 && <li className="px-4 py-3 text-sm text-kumo-subtle">Nenhum modelo encontrado.</li>}
+					{search.data?.map((m) => (
+						<li key={m.id}>
+							<button
+								type="button"
+								disabled={update.isPending}
+								onClick={() => choose(m).then((ok) => ok && setCustom(""))}
+								className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-kumo-tint"
+							>
+								<span className="min-w-0 flex-1">
+									<span className="block truncate text-[13.5px] font-medium text-kumo-default">{m.name}</span>
+									<span className="block truncate text-xs text-kumo-subtle">{m.id}</span>
+								</span>
+								<span className={`shrink-0 text-xs ${m.supportsTools ? "text-kumo-brand" : "text-kumo-subtle"}`}>
+									{m.supportsTools ? "com ferramentas" : "sem ferramentas"}
+								</span>
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
 			{current && !AI_MODELS.some((m) => m.id === current) && (
 				<Callout tone="info">Em uso: modelo personalizado <span className="font-medium">{current}</span>.</Callout>
 			)}

@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { StoredAttachment } from "./lib/attachments";
 import { describeAiError, runAssistantTurn } from "./lib/assistant";
 import { getAiSettings, saveAiSettings, toView } from "./lib/ai-settings";
-import { AI_MODEL_ID_RE, type AiUsageSummary } from "../shared/ai";
+import { AI_MODEL_ID_RE, type AiModelInfo, type AiUsageSummary } from "../shared/ai";
 import {
 	GmailError,
 	consumeOAuthState,
@@ -333,6 +333,23 @@ app.put("/api/v1/ai/settings", async (c) => {
 	const model = typeof body.model === "string" ? body.model.trim() : "";
 	if (!AI_MODEL_ID_RE.test(model)) return c.json({ error: "Modelo inválido." }, 400);
 	return c.json(toView(await saveAiSettings(c.env, { model })));
+});
+
+/** Busca no catálogo do Workers AI (modelos de texto), para o autocompletar. */
+app.get("/api/v1/ai/models", async (c) => {
+	const search = (c.req.query("q") ?? "").trim().slice(0, 60);
+	try {
+		const found = await c.env.AI.models({ task: "Text Generation", search, per_page: 15, hide_experimental: true });
+		const models: AiModelInfo[] = found.map((m) => ({
+			id: m.name,
+			name: m.name.split("/").pop() ?? m.name,
+			contextLength: Number(m.properties.find((p) => p.property_id === "context_window")?.value) || null,
+			supportsTools: m.properties.some((p) => p.property_id === "function_calling" && p.value === "true"),
+		}));
+		return c.json(models);
+	} catch (err) {
+		return c.json({ error: describeAiError(err) }, 502);
+	}
 });
 
 /** Consumo registrado desta caixa nos últimos `days` dias. */

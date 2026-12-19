@@ -3,6 +3,7 @@
 //     https://opensource.org/licenses/Apache-2.0
 
 import type {
+	AiModelInfo,
 	AiSettingsUpdate,
 	AiSettingsView,
 	AiUsageSummary,
@@ -165,6 +166,7 @@ const api = {
 	// IA (Workers AI)
 	getAiSettings: () => get<AiSettingsView>("/api/v1/ai/settings"),
 	updateAiSettings: (update: AiSettingsUpdate) => put<AiSettingsView>("/api/v1/ai/settings", update),
+	searchAiModels: (q: string) => get<AiModelInfo[]>(`/api/v1/ai/models?q=${encodeURIComponent(q)}`),
 	getAiUsage: (mailboxId: string, days: number) =>
 		get<AiUsageSummary>(`/api/v1/mailboxes/${mailboxId}/ai/usage?days=${days}`),
 	// Gmail (API do Gmail via OAuth)
