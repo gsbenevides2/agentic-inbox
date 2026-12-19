@@ -35,7 +35,8 @@ import { TextStyle } from "@tiptap/extension-text-style";
 import { Placeholder } from "@tiptap/extensions";
 import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { isComplexHtml } from "~/lib/html";
 import { inputClass } from "~/components/ui/Field";
 import { ToolButton, ToolDivider, ToolbarPopover } from "./ToolbarPopover";
 
@@ -48,6 +49,11 @@ interface RichTextEditorProps {
 	minHeight?: number;
 	/** Foca o início do documento ao carregar conteúdo externo */
 	autoFocusStart?: boolean;
+	/**
+	 * Chamado quando o usuário cola HTML com tabelas/estilos, que este editor
+	 * descartaria. O pai deve abrir o conteúdo no modo HTML.
+	 */
+	onComplexPaste?: (html: string) => void;
 }
 
 const TEXT_COLORS = [
@@ -490,7 +496,10 @@ export default function RichTextEditor({
 	compact = false,
 	minHeight = 220,
 	autoFocusStart = true,
+	onComplexPaste,
 }: RichTextEditorProps) {
+	const complexPasteRef = useRef(onComplexPaste);
+	complexPasteRef.current = onComplexPaste;
 	const editor = useEditor({
 		immediatelyRender: false,
 		extensions: [
@@ -512,6 +521,21 @@ export default function RichTextEditor({
 		],
 		content: value,
 		editorProps: {
+			handlePaste: (_view, event) => {
+				if (!complexPasteRef.current) return false;
+				const text = event.clipboardData?.getData("text/plain") ?? "";
+				const html = event.clipboardData?.getData("text/html") ?? "";
+				// Código HTML colado como texto, ou conteúdo copiado já renderizado com tabelas/estilos.
+				const source = /^\s*<(?:!doctype|html|body|table|div|style|center)\b/i.test(text) && isComplexHtml(text)
+					? text
+					: /<(?:table|style|center|font)\b/i.test(html)
+						? html
+						: "";
+				if (!source) return false;
+				event.preventDefault();
+				complexPasteRef.current(source);
+				return true;
+			},
 			attributes: {
 				class: "px-4 py-3 focus:outline-none",
 				style: `min-height:${minHeight}px`,

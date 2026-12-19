@@ -33,6 +33,7 @@ import {
 import EmailEditor from "~/components/editor/EmailEditor";
 import SettingsTabs from "~/components/SettingsTabs";
 import { Field, inputClass, SegmentedControl } from "~/components/ui/Field";
+import Modal from "~/components/ui/Modal";
 import { Callout, Section } from "~/components/ui/SettingsParts";
 import { SwapIcon } from "~/components/ui/Micro";
 import { usePwa } from "~/hooks/usePwa";
@@ -132,6 +133,7 @@ export default function SettingsRoute() {
 	const [displayName, setDisplayName] = useState("");
 	const [signatureEnabled, setSignatureEnabled] = useState(false);
 	const [signatureHtml, setSignatureHtml] = useState("");
+	const [signatureModal, setSignatureModal] = useState(false);
 	const [signatureFormat, setSignatureFormat] = useState<BodyFormat>("rich");
 	const [trackOpensDefault, setTrackOpensDefault] = useState(false);
 	const [notifications, setNotifications] = useState<MailboxNotificationSettings>(resolveNotificationSettings(null));
@@ -270,6 +272,17 @@ export default function SettingsRoute() {
 		);
 	}
 
+	// O mesmo editor serve à seção e ao modal; só um fica montado por vez.
+	const signatureEditor = (
+		<EmailEditor
+			value={signatureHtml}
+			onChange={setSignatureHtml}
+			format={signatureFormat}
+			onFormatChange={setSignatureFormat}
+			placeholder="Ex.: Seu nome · (11) 99999-9999 · seusite.com"
+		/>
+	);
+
 	return (
 		<div className="h-full overflow-y-auto">
 			<div className="mx-auto max-w-3xl px-4 pb-28 pt-6 md:px-8 md:pt-8">
@@ -335,8 +348,24 @@ export default function SettingsRoute() {
 					<Section icon={<SignatureIcon size={20} weight="duotone" />} title="Assinatura" description="Adicionada automaticamente ao final de novas mensagens, respostas e encaminhamentos.">
 						<ToggleRow title="Usar assinatura" checked={signatureEnabled} onChange={setSignatureEnabled} />
 						<div className={signatureEnabled ? "" : "pointer-events-none opacity-50"}>
-							<EmailEditor value={signatureHtml} onChange={setSignatureHtml} format={signatureFormat} onFormatChange={setSignatureFormat} placeholder="Ex.: Seu nome · (11) 99999-9999 · seusite.com" />
+							<div className="mb-2 flex justify-end">
+								<Button type="button" variant="secondary" size="xs" onClick={() => setSignatureModal(true)}>
+									Abrir em tela maior
+								</Button>
+							</div>
+							{!signatureModal && signatureEditor}
 						</div>
+						<Modal
+							open={signatureModal}
+							onOpenChange={setSignatureModal}
+							width="xl"
+							icon={<SignatureIcon size={20} weight="duotone" />}
+							title="Editar assinatura"
+							description="As alterações valem para a assinatura; lembre de salvar depois de fechar."
+							footer={<Button variant="primary" onClick={() => setSignatureModal(false)}>Concluir</Button>}
+						>
+							{signatureModal && signatureEditor}
+						</Modal>
 					</Section>
 
 					{/* Rastreamento */}

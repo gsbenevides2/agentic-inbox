@@ -172,7 +172,15 @@ export default function EmailEditor({ value, onChange, format, onFormatChange, p
 				transition={{ duration: 0.2, ease: EASE_OUT }}
 			>
 			{format === "rich" ? (
-				<RichTextEditor value={value} onChange={onChange} placeholder={placeholder} />
+				<RichTextEditor
+					value={value}
+					onChange={onChange}
+					placeholder={placeholder}
+					onComplexPaste={(html) => {
+						onChange(formatHtml(html));
+						onFormatChange("html");
+					}}
+				/>
 			) : (
 				<div className="h-[min(68vh,620px)] min-h-[360px]">
 					<div className={`grid h-full ${view === "split" ? "grid-cols-1 grid-rows-2 lg:grid-cols-2 lg:grid-rows-1" : "grid-cols-1"}`}>
