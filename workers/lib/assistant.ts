@@ -423,6 +423,23 @@ export async function runAssistantTurn(
 	return finish(messages, "Não consegui concluir em alguns passos. Tente pedir algo mais específico.", ctx);
 }
 
+/** Converte "[nome(chave=valor, …)]" em tool_calls, aceitando só ferramentas que existem. */
+function parseTextToolCalls(text: string): { function: { name: string; arguments: Record<string, unknown> } }[] {
+	const body = text.trim().replace(/^\[|\]$/g, "");
+	if (!/^\w+\(.*\)(\s*,\s*\w+\(.*\))*$/s.test(body)) return [];
+	const calls: { function: { name: string; arguments: Record<string, unknown> } }[] = [];
+	for (const m of body.matchAll(/(\w+)\(((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^()"'])*)\)/g)) {
+		if (!TOOL_DEFS.some((t) => t.name === m[1])) return [];
+		const args: Record<string, unknown> = {};
+		for (const a of m[2].matchAll(/(\w+)\s*=\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,\s]+)/g)) {
+			const v = a[2];
+			args[a[1]] = /^["']/.test(v) ? v.slice(1, -1).replace(/\\(.)/g, "$1") : v === "true" ? true : v === "false" ? false : v === "None" || v === "null" ? null : !Number.isNaN(Number(v)) ? Number(v) : v;
+		}
+		calls.push({ function: { name: m[1], arguments: args } });
+	}
+	return calls;
+}
+
 type UsageRow = { model: string; promptTokens: number; completionTokens: number; costUsd: number };
 
 type ModelResult = {
@@ -448,8 +465,17 @@ async function runModel(env: Env, model: string, messages: Message[], withTools 
 	const choice = res?.choices?.[0];
 	const raw: any[] = (choice ? choice.message?.tool_calls : res?.tool_calls) ?? [];
 	const content = choice ? choice.message?.content : res?.response;
+	let text = typeof content === "string" ? content.trim() : content ? JSON.stringify(content) : "";
+	// Llama 4 às vezes "escreve" a chamada como texto: [search_emails(query="x", limit=5)].
+	if (raw.length === 0 && withTools) {
+		const parsed = parseTextToolCalls(text);
+		if (parsed.length > 0) {
+			raw.push(...parsed);
+			text = "";
+		}
+	}
 	return {
-		text: typeof content === "string" ? content.trim() : content ? JSON.stringify(content) : "",
+		text,
 		finishReason: choice?.finish_reason,
 		usage: res?.usage,
 		toolCalls: raw.map((t) => {

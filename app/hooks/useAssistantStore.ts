@@ -155,18 +155,7 @@ export const useAssistantStore = create<AssistantState>()(
 		{
 			name: "assistant-prefs",
 			storage: createJSONStorage(() => localStorage),
-			// Imagens (base64) estouram a cota do localStorage (~5 MB): ficam só na sessão, não no armazenamento.
-			partialize: (s) => ({
-				open: s.open,
-				side: s.side,
-				placement: s.placement,
-				chats: Object.fromEntries(
-					Object.entries(s.chats).map(([k, v]) => [
-						k,
-						{ ...v, list: v.list.map((c) => ({ ...c, items: c.items.map(({ images: _i, ...it }) => it) })) },
-					]),
-				),
-			}),
+			partialize: (s) => ({ open: s.open, side: s.side, placement: s.placement, chats: s.chats }),
 		},
 	),
 );

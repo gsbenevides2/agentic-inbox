@@ -217,7 +217,7 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 	const [toDelete, setToDelete] = useState<Conversation | null>(null);
 	const taRef = useRef<HTMLTextAreaElement>(null);
 	const [input, setInput] = useState("");
-	const [pics, setPics] = useState<string[]>([]);
+	const [pics, setPics] = useState<{ full: string; thumb: string }[]>([]);
 	const [full, setFull] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -267,8 +267,12 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 	if (!mailboxId) return null;
 
 	const addImages = async (files: File[]) => {
-		const urls = await Promise.all(files.slice(0, 3 - pics.length).map((f) => imageToDataUrl(f).catch(() => null)));
-		setPics((p) => [...p, ...urls.filter((u): u is string => !!u)].slice(0, 3));
+		const made = await Promise.all(
+			files.slice(0, 3 - pics.length).map((f) =>
+				Promise.all([imageToDataUrl(f), imageToDataUrl(f, 320)]).then(([full, thumb]) => ({ full, thumb }), () => null),
+			),
+		);
+		setPics((p) => [...p, ...made.filter((u): u is { full: string; thumb: string } => !!u)].slice(0, 3));
 	};
 
 	const send = (text: string) => {
@@ -278,7 +282,8 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 		setInput("");
 		setPics([]);
 		setShowHistory(false);
-		chat.mutate({ text: t, convId: addUser(mailboxId, t, images), images });
+		// A conversa guarda miniaturas (leves o bastante para o localStorage); o modelo recebe a imagem inteira.
+		chat.mutate({ text: t, convId: addUser(mailboxId, t, images.map((p) => p.thumb)), images: images.map((p) => p.full) });
 	};
 
 	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -446,7 +451,7 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 					<div className="rounded-2xl bg-kumo-control ring-1 ring-kumo-line transition-shadow focus-within:ring-2 focus-within:ring-kumo-brand/60">
 						{pics.length > 0 && (
 							<div className="flex flex-wrap gap-2 px-3 pt-3">
-								{pics.map((src, i) => (
+								{pics.map(({ thumb: src }, i) => (
 									<div key={i} className="relative">
 										<img src={src} alt="" className="h-16 w-16 rounded-lg object-cover ring-1 ring-kumo-line" />
 										<button
