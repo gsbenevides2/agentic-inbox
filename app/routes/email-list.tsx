@@ -640,7 +640,7 @@ export default function EmailListRoute() {
 
 			{totalCount > PAGE_SIZE && (
 				<div className="flex shrink-0 justify-center border-t border-kumo-line py-2.5">
-					<Pagination page={page} setPage={setPage} perPage={PAGE_SIZE} totalCount={totalCount} />
+					<Pagination text={({ pageShowingRange, totalCount }) => `Mostrando ${pageShowingRange} de ${totalCount}`} page={page} setPage={setPage} perPage={PAGE_SIZE} totalCount={totalCount} />
 				</div>
 			)}
 

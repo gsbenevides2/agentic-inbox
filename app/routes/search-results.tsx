@@ -236,7 +236,7 @@ export default function SearchResultsRoute() {
 
 			{totalCount > SEARCH_PAGE_SIZE && (
 				<div className="flex shrink-0 justify-center border-t border-kumo-line py-2.5">
-					<Pagination page={currentPage} setPage={setPage} perPage={SEARCH_PAGE_SIZE} totalCount={totalCount} />
+					<Pagination text={({ pageShowingRange, totalCount }) => `Mostrando ${pageShowingRange} de ${totalCount}`} page={currentPage} setPage={setPage} perPage={SEARCH_PAGE_SIZE} totalCount={totalCount} />
 				</div>
 			)}
 		</MailboxSplitView>

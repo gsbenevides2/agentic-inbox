@@ -103,8 +103,9 @@ export function getSnippetText(
 
 	const clean = decodeHtmlEntities(
 		snippet
-			.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
-			.replace(/<style[^>]*>[\s\S]*/gi, "")
+			// style/script (ex.: JSON-LD do Google Alerts) não são texto; o trecho pode vir cortado no meio.
+			.replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, "")
+			.replace(/<(style|script)[^>]*>[\s\S]*/gi, "")
 			.replace(/<[^>]*>/g, " ")
 			.replace(/<[^>]*$/g, ""),
 	)
