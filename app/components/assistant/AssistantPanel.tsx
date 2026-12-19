@@ -3,13 +3,15 @@
 //     https://opensource.org/licenses/Apache-2.0
 
 import {
-	ArrowCounterClockwiseIcon,
 	ArrowsInSimpleIcon,
 	ArrowsLeftRightIcon,
 	ArrowsOutSimpleIcon,
 	CheckIcon,
 	CornersInIcon,
 	CornersOutIcon,
+	ClockCounterClockwiseIcon,
+	PlusIcon,
+	TrashIcon,
 	PaperPlaneRightIcon,
 	SparkleIcon,
 	XIcon,
@@ -23,6 +25,7 @@ import {
 	type AssistantItem,
 	type AssistantPlacement,
 	type AssistantSide,
+	type Conversation,
 	useAssistantStore,
 } from "~/hooks/useAssistantStore";
 import api from "~/services/api";
@@ -44,6 +47,45 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
 		>
 			{children}
 		</button>
+	);
+}
+
+function HistoryList({
+	list,
+	activeId,
+	onSelect,
+	onRemove,
+}: {
+	list: Conversation[];
+	activeId: string | null;
+	onSelect: (id: string) => void;
+	onRemove: (id: string) => void;
+}) {
+	if (list.length === 0) return <p className="text-[13px] text-kumo-subtle">Nenhuma conversa ainda.</p>;
+	return (
+		<ul className="divide-y divide-kumo-line overflow-hidden rounded-xl ring-1 ring-kumo-line">
+			{list.map((c) => (
+				<li key={c.id} className={`flex items-center ${c.id === activeId ? "bg-kumo-brand/10" : "hover:bg-kumo-tint"}`}>
+					<button type="button" onClick={() => onSelect(c.id)} className="min-w-0 flex-1 px-3 py-2.5 text-left">
+						<span className="block truncate text-[13px] font-medium text-kumo-default">{c.title || "Conversa"}</span>
+						<span className="block text-[11px] text-kumo-subtle">
+							{new Date(c.updatedAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+							{" · "}
+							{c.items.filter((i) => i.role === "user").length} mensagens
+						</span>
+					</button>
+					<button
+						type="button"
+						aria-label="Apagar conversa"
+						title="Apagar conversa"
+						onClick={() => onRemove(c.id)}
+						className="mr-2 rounded-md p-1.5 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-danger"
+					>
+						<TrashIcon size={14} />
+					</button>
+				</li>
+			))}
+		</ul>
 	);
 }
 
@@ -99,22 +141,25 @@ const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 
 export default function AssistantPanel({ placement, side }: { placement: AssistantPlacement; side: AssistantSide }) {
 	const { mailboxId } = useParams<{ mailboxId: string }>();
-	const conversation = useAssistantStore((s) => (mailboxId ? s.conversations[mailboxId] : undefined));
+	const chats = useAssistantStore((s) => (mailboxId ? s.chats[mailboxId] : undefined));
+	const conversation = chats?.list.find((c) => c.id === chats.activeId);
 	const items = conversation?.items ?? [];
-	const { setOpen, setSide, setPlacement, addUser, finishTurn, addError, clear } = useAssistantStore();
+	const { setOpen, setSide, setPlacement, addUser, finishTurn, addError, newChat, select, remove } = useAssistantStore();
+	const [showHistory, setShowHistory] = useState(false);
 	const [input, setInput] = useState("");
 	const [full, setFull] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
 
 	const chat = useMutation({
-		mutationFn: (text: string) =>
+		mutationFn: ({ text, convId }: { text: string; convId: string }) =>
 			api.assistantChat(mailboxId!, {
-				messages: useAssistantStore.getState().conversations[mailboxId!]?.history ?? [],
+				messages: useAssistantStore.getState().chats[mailboxId!]?.list.find((c) => c.id === convId)?.history ?? [],
 				userMessage: text,
 			}),
-		onMutate: (text) => addUser(mailboxId!, text),
-		onSuccess: (turn) => finishTurn(mailboxId!, turn),
-		onError: (err) => addError(mailboxId!, err instanceof Error ? err.message : "Não foi possível obter a resposta."),
+		// A resposta volta para a conversa que a originou, mesmo que o usuário troque de conversa enquanto espera.
+		onSuccess: (turn, { convId }) => finishTurn(mailboxId!, convId, turn),
+		onError: (err, { convId }) =>
+			addError(mailboxId!, convId, err instanceof Error ? err.message : "Não foi possível obter a resposta."),
 	});
 
 	useEffect(() => {
@@ -135,7 +180,8 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 		const t = text.trim();
 		if (!t || chat.isPending) return;
 		setInput("");
-		chat.mutate(t);
+		setShowHistory(false);
+		chat.mutate({ text: t, convId: addUser(mailboxId, t) });
 	};
 
 	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -183,8 +229,17 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 				>
 					{placement === "float" ? <ArrowsInSimpleIcon size={16} /> : <ArrowsOutSimpleIcon size={16} />}
 				</IconButton>
-				<IconButton label="Nova conversa" onClick={() => clear(mailboxId)}>
-					<ArrowCounterClockwiseIcon size={16} />
+				<IconButton label="Histórico de conversas" onClick={() => setShowHistory((v) => !v)}>
+					<ClockCounterClockwiseIcon size={16} />
+				</IconButton>
+				<IconButton
+					label="Nova conversa"
+					onClick={() => {
+						newChat(mailboxId);
+						setShowHistory(false);
+					}}
+				>
+					<PlusIcon size={16} />
 				</IconButton>
 				<IconButton label={full ? "Sair da tela cheia (Esc)" : "Tela cheia"} onClick={() => setFull((v) => !v)}>
 					{full ? <CornersInIcon size={16} /> : <CornersOutIcon size={16} />}
@@ -197,7 +252,17 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 
 			<div ref={scrollRef} className="flex-1 overflow-y-auto">
 			<div className={`${col} space-y-4 px-3 py-4`}>
-				{items.length === 0 ? (
+				{showHistory ? (
+					<HistoryList
+						list={chats?.list ?? []}
+						activeId={chats?.activeId ?? null}
+						onSelect={(id) => {
+							select(mailboxId, id);
+							setShowHistory(false);
+						}}
+						onRemove={(id) => remove(mailboxId, id)}
+					/>
+				) : items.length === 0 ? (
 					<div className="space-y-3">
 						<p className="text-[13px] leading-relaxed text-kumo-subtle">
 							Pergunte sobre a caixa, peça para buscar e-mails, ler algum deles ou escrever um rascunho. Você sempre revisa antes de enviar.

@@ -17,97 +17,144 @@ export interface AssistantItem {
 	drafts?: string[];
 }
 
-interface Conversation {
+export interface Conversation {
+	id: string;
+	title: string;
+	updatedAt: number;
 	/** Histórico no formato da API, devolvido ao servidor a cada turno. */
 	history: unknown[];
 	/** O que aparece na tela. */
 	items: AssistantItem[];
 }
 
+/** Conversas de uma caixa; a mais recente primeiro. */
+interface MailboxChats {
+	activeId: string | null;
+	list: Conversation[];
+}
+
+// ponytail: histórico só no localStorage deste navegador (não sincroniza entre aparelhos); guardar no R2 se isso fizer falta.
+const MAX_CONVERSATIONS = 30;
+
 interface AssistantState {
 	open: boolean;
 	side: AssistantSide;
 	placement: AssistantPlacement;
-	/** Conversas por caixa. Ficam só em memória: somem ao recarregar a página. */
-	conversations: Record<string, Conversation>;
+	chats: Record<string, MailboxChats>;
 
 	setOpen: (open: boolean) => void;
 	toggleOpen: () => void;
 	setSide: (side: AssistantSide) => void;
 	setPlacement: (placement: AssistantPlacement) => void;
 
-	addUser: (mailboxId: string, text: string) => void;
-	finishTurn: (mailboxId: string, turn: AssistantTurnResponse) => void;
-	addError: (mailboxId: string, message: string) => void;
-	clear: (mailboxId: string) => void;
+	/** Adiciona a mensagem à conversa ativa (criando uma se preciso) e devolve o id dela. */
+	addUser: (mailboxId: string, text: string) => string;
+	finishTurn: (mailboxId: string, convId: string, turn: AssistantTurnResponse) => void;
+	addError: (mailboxId: string, convId: string, message: string) => void;
+	/** Começa uma conversa nova; a anterior continua no histórico. */
+	newChat: (mailboxId: string) => void;
+	select: (mailboxId: string, convId: string) => void;
+	remove: (mailboxId: string, convId: string) => void;
 }
 
-const emptyConversation = (): Conversation => ({ history: [], items: [] });
 const newId = () => crypto.randomUUID();
+const emptyChats = (): MailboxChats => ({ activeId: null, list: [] });
 
-function withConversation(
-	state: AssistantState,
-	mailboxId: string,
-	update: (conv: Conversation) => Conversation,
-): Partial<AssistantState> {
-	const current = state.conversations[mailboxId] ?? emptyConversation();
-	return { conversations: { ...state.conversations, [mailboxId]: update(current) } };
+/** Aplica `update` à conversa `convId`, a move para o topo e limita o tamanho da lista. */
+function updateConv(chats: MailboxChats, convId: string, update: (c: Conversation) => Conversation): MailboxChats {
+	const cur = chats.list.find((c) => c.id === convId);
+	if (!cur) return chats;
+	const next = { ...update(cur), updatedAt: Date.now() };
+	return { ...chats, list: [next, ...chats.list.filter((c) => c.id !== convId)].slice(0, MAX_CONVERSATIONS) };
 }
 
 export const useAssistantStore = create<AssistantState>()(
 	persist(
-		(set) => ({
+		(set, get) => ({
 			open: false,
 			side: "right",
 			placement: "float",
-			conversations: {},
+			chats: {},
 
 			setOpen: (open) => set({ open }),
 			toggleOpen: () => set((s) => ({ open: !s.open })),
 			setSide: (side) => set({ side }),
 			setPlacement: (placement) => set({ placement }),
 
-			addUser: (mailboxId, text) =>
-				set((s) =>
-					withConversation(s, mailboxId, (c) => ({
-						...c,
-						items: [...c.items, { id: newId(), role: "user", text }],
-					})),
-				),
+			addUser: (mailboxId, text) => {
+				let chats = get().chats[mailboxId] ?? emptyChats();
+				let id = chats.activeId;
+				if (!id || !chats.list.some((c) => c.id === id)) {
+					id = newId();
+					const fresh: Conversation = { id, title: text.slice(0, 60), updatedAt: Date.now(), history: [], items: [] };
+					chats = { activeId: id, list: [fresh, ...chats.list] };
+				}
+				chats = updateConv(chats, id, (c) => ({
+					...c,
+					title: c.items.length === 0 ? text.slice(0, 60) : c.title,
+					items: [...c.items, { id: newId(), role: "user", text }],
+				}));
+				set((s) => ({ chats: { ...s.chats, [mailboxId]: chats } }));
+				return id;
+			},
 
-			finishTurn: (mailboxId, turn) =>
-				set((s) =>
-					withConversation(s, mailboxId, (c) => ({
-						history: turn.messages,
-						items: [
-							...c.items,
-							{
-								id: newId(),
-								role: "assistant",
-								text: turn.reply,
-								trace: turn.trace.map((t) => t.label),
-								drafts: turn.drafts,
-							},
-						],
-					})),
-				),
+			finishTurn: (mailboxId, convId, turn) =>
+				set((s) => ({
+					chats: {
+						...s.chats,
+						[mailboxId]: updateConv(s.chats[mailboxId] ?? emptyChats(), convId, (c) => ({
+							...c,
+							history: turn.messages,
+							items: [
+								...c.items,
+								{
+									id: newId(),
+									role: "assistant",
+									text: turn.reply,
+									trace: turn.trace.map((t) => t.label),
+									drafts: turn.drafts,
+								},
+							],
+						})),
+					},
+				})),
 
-			addError: (mailboxId, message) =>
-				set((s) =>
-					withConversation(s, mailboxId, (c) => ({
-						...c,
-						items: [...c.items, { id: newId(), role: "error", text: message }],
-					})),
-				),
+			addError: (mailboxId, convId, message) =>
+				set((s) => ({
+					chats: {
+						...s.chats,
+						[mailboxId]: updateConv(s.chats[mailboxId] ?? emptyChats(), convId, (c) => ({
+							...c,
+							items: [...c.items, { id: newId(), role: "error", text: message }],
+						})),
+					},
+				})),
 
-			clear: (mailboxId) =>
-				set((s) => ({ conversations: { ...s.conversations, [mailboxId]: emptyConversation() } })),
+			newChat: (mailboxId) =>
+				set((s) => {
+					const cur = s.chats[mailboxId] ?? emptyChats();
+					// Descarta conversas que nunca receberam mensagem.
+					return { chats: { ...s.chats, [mailboxId]: { activeId: null, list: cur.list.filter((c) => c.items.length > 0) } } };
+				}),
+
+			select: (mailboxId, convId) =>
+				set((s) => ({ chats: { ...s.chats, [mailboxId]: { ...(s.chats[mailboxId] ?? emptyChats()), activeId: convId } } })),
+
+			remove: (mailboxId, convId) =>
+				set((s) => {
+					const cur = s.chats[mailboxId] ?? emptyChats();
+					return {
+						chats: {
+							...s.chats,
+							[mailboxId]: { activeId: cur.activeId === convId ? null : cur.activeId, list: cur.list.filter((c) => c.id !== convId) },
+						},
+					};
+				}),
 		}),
 		{
 			name: "assistant-prefs",
 			storage: createJSONStorage(() => localStorage),
-			// Só as preferências de layout são persistidas.
-			partialize: (s) => ({ open: s.open, side: s.side, placement: s.placement }),
+			partialize: (s) => ({ open: s.open, side: s.side, placement: s.placement, chats: s.chats }),
 		},
 	),
 );
