@@ -26,6 +26,7 @@ export const queryKeys = {
 			["search", mailboxId, query, page] as const,
 	},
 	config: ["config"] as const,
+	vault: ["vault"] as const,
 	appSettings: ["app-settings"] as const,
 	gmail: (mailboxId: string) => ["gmail", mailboxId] as const,
 	gmailClient: ["gmail-client"] as const,

@@ -26,7 +26,7 @@ export default function MailboxLockScreen({ mailboxId }: { mailboxId: string }) 
 		setBusy(true);
 		setError(null);
 		try {
-			await api.unlockMailbox(mailboxId, password);
+			await api.unlockVault(password);
 			// Tudo que falhou por falta de senha precisa ser buscado de novo.
 			await qc.invalidateQueries();
 		} catch (err) {

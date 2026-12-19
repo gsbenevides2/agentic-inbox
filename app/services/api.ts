@@ -149,14 +149,16 @@ const api = {
 		put<Mailbox>(`/api/v1/mailboxes/${mailboxId}`, { settings }),
 	deleteMailbox: (mailboxId: string) =>
 		del<void>(`/api/v1/mailboxes/${mailboxId}`),
-	unlockMailbox: (mailboxId: string, password: string) =>
-		post<{ ok: true }>(`/api/v1/mailboxes/${mailboxId}/unlock`, { password }),
-	setMailboxPassword: (mailboxId: string, password: string) =>
+	// Caixas protegidas (uma senha para todas)
+	getVault: () => get<{ hasPassword: boolean; unlocked: boolean }>("/api/v1/vault"),
+	unlockVault: (password: string) => post<{ ok: true }>("/api/v1/vault/unlock", { password }),
+	lockVault: () => post<{ ok: true }>("/api/v1/vault/lock", {}),
+	changeVaultPassword: (current: string, password: string) =>
+		put<{ ok: true }>("/api/v1/vault/password", { current, password }),
+	getProtectedIds: () => get<string[]>("/api/v1/vault/protected"),
+	protectMailbox: (mailboxId: string, password?: string) =>
 		put<{ ok: true }>(`/api/v1/mailboxes/${mailboxId}/lock`, { password }),
-	removeMailboxPassword: (mailboxId: string) =>
-		del<void>(`/api/v1/mailboxes/${mailboxId}/lock`),
-	relockMailbox: (mailboxId: string) =>
-		post<{ ok: true }>(`/api/v1/mailboxes/${mailboxId}/relock`, {}),
+	unprotectMailbox: (mailboxId: string) => del<void>(`/api/v1/mailboxes/${mailboxId}/lock`),
 
 	// Emails
 	listEmails: (mailboxId: string, params: Record<string, string>, opts?: { signal?: AbortSignal }) =>

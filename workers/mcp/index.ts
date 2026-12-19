@@ -23,7 +23,7 @@ import {
 } from "../lib/tools";
 import { Folders, FOLDER_TOOL_DESCRIPTION, MOVE_FOLDER_TOOL_DESCRIPTION } from "../../shared/folders";
 import type { Env } from "../types";
-import { getLock } from "../lib/lock";
+import { isProtected } from "../lib/lock";
 
 /** Wrap a plain result object into MCP content format. */
 function mcpText(result: unknown) {
@@ -82,7 +82,7 @@ export class EmailMCP extends McpAgent<Env> {
 				return mcpError(`Mailbox "${mailboxId}" not found. Use list_mailboxes to see available mailboxes.`);
 			}
 			// Caixas com senha não podem ser abertas por aqui (não há como informar a senha).
-			if (await getLock(env, mailboxId)) return mcpError(`Mailbox "${mailboxId}" is password-protected and unavailable via MCP.`);
+			if (await isProtected(env, mailboxId)) return mcpError(`Mailbox "${mailboxId}" is password-protected and unavailable via MCP.`);
 			return null;
 		};
 

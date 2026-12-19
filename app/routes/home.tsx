@@ -14,7 +14,7 @@ import {
 	TrashIcon,
 	WarningCircleIcon,
 } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
@@ -24,7 +24,7 @@ import { Field, inputClass } from "~/components/ui/Field";
 import Modal from "~/components/ui/Modal";
 import { EASE_OUT, staggerContainer, staggerItem } from "~/lib/motion";
 import api from "~/services/api";
-import { useCreateMailbox, useDeleteMailbox, useMailboxes } from "~/queries/mailboxes";
+import { useCreateMailbox, useDeleteMailbox, useMailboxes, useVault } from "~/queries/mailboxes";
 import { queryKeys } from "~/queries/keys";
 
 export function meta() {
@@ -38,6 +38,18 @@ function sanitizePrefix(value: string) {
 export default function HomeRoute() {
 	const toastManager = useKumoToastManager();
 	const { data: mailboxes = [], refetch: refetchMailboxes, isFetched: mailboxesFetched } = useMailboxes();
+	const qc = useQueryClient();
+	const { data: vault } = useVault();
+	const [vaultOpen, setVaultOpen] = useState(false);
+	const [vaultPassword, setVaultPassword] = useState("");
+	const [vaultError, setVaultError] = useState<string | null>(null);
+	const [vaultBusy, setVaultBusy] = useState(false);
+	const [forgot, setForgot] = useState(false);
+	const { data: protectedIds = [] } = useQuery({
+		queryKey: [...queryKeys.vault, "protected"],
+		queryFn: () => api.getProtectedIds(),
+		enabled: vaultOpen && forgot,
+	});
 	const createMailbox = useCreateMailbox();
 	const deleteMailbox = useDeleteMailbox();
 
@@ -115,6 +127,36 @@ export default function HomeRoute() {
 		} catch (err: unknown) {
 			setCreateError((err instanceof Error ? err.message : null) || "Não foi possível criar a caixa.");
 		}
+	};
+
+	const openVault = () => {
+		setVaultPassword("");
+		setVaultError(null);
+		setForgot(false);
+		setVaultOpen(true);
+	};
+
+	const handleUnlockVault = async (e: FormEvent) => {
+		e.preventDefault();
+		if (!vaultPassword || vaultBusy) return;
+		setVaultBusy(true);
+		setVaultError(null);
+		try {
+			await api.unlockVault(vaultPassword);
+			setVaultOpen(false);
+			// Lista de caixas, endereços configurados e estado da senha mudam juntos.
+			await qc.invalidateQueries();
+		} catch (err) {
+			setVaultError(err instanceof Error ? err.message : "Não foi possível desbloquear.");
+			setVaultPassword("");
+		} finally {
+			setVaultBusy(false);
+		}
+	};
+
+	const handleLockVault = async () => {
+		await api.lockVault();
+		await qc.invalidateQueries();
 	};
 
 	const handleDelete = async () => {
@@ -291,6 +333,94 @@ export default function HomeRoute() {
 					</motion.div>
 				)}
 			</div>
+
+			{/* Caixas protegidas: ficam fora da lista até digitar a senha */}
+			{vault?.hasPassword && (
+				<div className="relative mx-auto -mt-6 flex max-w-3xl justify-center px-4 pb-12 md:px-6">
+					<button
+						type="button"
+						onClick={vault.unlocked ? handleLockVault : openVault}
+						className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-transparent px-4 py-2 text-[13px] text-kumo-subtle ring-1 ring-kumo-line transition-colors hover:bg-kumo-base hover:text-kumo-default"
+					>
+						<LockKeyIcon size={14} weight={vault.unlocked ? "fill" : "regular"} />
+						{vault.unlocked ? "Ocultar caixas protegidas" : "Mostrar caixas protegidas"}
+					</button>
+				</div>
+			)}
+
+			<Modal
+				open={vaultOpen}
+				onOpenChange={setVaultOpen}
+				width="md"
+				icon={<LockKeyIcon size={20} weight="duotone" />}
+				title={forgot ? "Esqueci a senha" : "Caixas protegidas"}
+				description={
+					forgot
+						? "Sem a senha não dá para abrir essas caixas, mas é possível excluí-las. Os e-mails delas não poderão ser recuperados."
+						: "Digite a senha para listar e abrir as caixas protegidas."
+				}
+				onSubmit={forgot ? undefined : handleUnlockVault}
+				footer={
+					forgot ? (
+						<Button type="button" variant="secondary" onClick={() => setForgot(false)}>
+							Voltar
+						</Button>
+					) : (
+						<>
+							<Button type="button" variant="secondary" onClick={() => setVaultOpen(false)}>
+								Cancelar
+							</Button>
+							<Button type="submit" variant="primary" loading={vaultBusy} disabled={!vaultPassword}>
+								Desbloquear
+							</Button>
+						</>
+					)
+				}
+			>
+				{forgot ? (
+					<ul className="divide-y divide-kumo-line overflow-hidden rounded-xl ring-1 ring-kumo-line">
+						{protectedIds.map((id) => (
+							<li key={id} className="flex items-center gap-3 px-3 py-2.5">
+								<span className="min-w-0 flex-1 truncate text-sm text-kumo-default">{id}</span>
+								<button
+									type="button"
+									aria-label={`Excluir a caixa ${id}`}
+									onClick={() => {
+										setVaultOpen(false);
+										setMailboxToDelete({ id, email: id });
+									}}
+									className="rounded-lg p-2 text-kumo-subtle hover:bg-kumo-danger/10 hover:text-kumo-danger"
+								>
+									<TrashIcon size={16} />
+								</button>
+							</li>
+						))}
+						{protectedIds.length === 0 && <li className="px-3 py-4 text-center text-sm text-kumo-subtle">Nenhuma caixa protegida.</li>}
+					</ul>
+				) : (
+					<div className="space-y-3">
+						{vaultError && (
+							<div key={vaultError} role="alert" className="flex animate-shake items-start gap-2 rounded-lg bg-kumo-danger/10 px-3 py-2.5 text-sm text-kumo-danger ring-1 ring-kumo-danger/25">
+								<WarningCircleIcon size={18} className="mt-px shrink-0" />
+								{vaultError}
+							</div>
+						)}
+						<input
+							type="password"
+							autoFocus
+							autoComplete="off"
+							className={inputClass}
+							value={vaultPassword}
+							onChange={(e) => setVaultPassword(e.target.value)}
+							placeholder="Senha"
+							aria-label="Senha das caixas protegidas"
+						/>
+						<button type="button" onClick={() => setForgot(true)} className="text-[13px] text-kumo-subtle hover:text-kumo-danger">
+							Esqueci a senha
+						</button>
+					</div>
+				)}
+			</Modal>
 
 			<AddGmailModal open={isGmailOpen} onOpenChange={setIsGmailOpen} />
 

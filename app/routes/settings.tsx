@@ -43,7 +43,7 @@ import { collapseVariants, springSoft, staggerContainer, staggerItem } from "~/l
 import { type BodyFormat, isComplexHtml } from "~/lib/html";
 import { htmlToPlainText } from "~/lib/utils";
 import api from "~/services/api";
-import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
+import { useMailbox, useUpdateMailbox, useVault } from "~/queries/mailboxes";
 import { useAppSettings, useTestGotify, useUpdateAppSettings } from "~/queries/settings";
 
 export function meta() {
@@ -120,15 +120,17 @@ function CopyField({ value }: { value: string }) {
 
 type PublicCheck = { state: "idle" } | { state: "checking" } | { state: "ok" } | { state: "blocked"; message: string };
 
-/** Senha opcional para abrir a caixa. Age direto no servidor, sem passar pelo botão Salvar da página. */
+/** Proteção por senha. A senha é uma só para todas as caixas protegidas; age direto no servidor, sem o botão Salvar da página. */
 function PasswordSection({ mailboxId, locked }: { mailboxId: string; locked: boolean }) {
 	const toast = useKumoToastManager();
 	const qc = useQueryClient();
+	const { data: vault } = useVault();
 	const [password, setPassword] = useState("");
 	const [confirm, setConfirm] = useState("");
+	const [current, setCurrent] = useState("");
 	const [busy, setBusy] = useState(false);
+	const needsNew = !vault?.hasPassword; // ainda não existe senha: esta caixa vai criá-la
 	const mismatch = confirm !== "" && confirm !== password;
-	const refresh = () => qc.invalidateQueries({ queryKey: ["mailboxes"] });
 
 	const run = async (action: () => Promise<unknown>, title: string) => {
 		setBusy(true);
@@ -136,8 +138,10 @@ function PasswordSection({ mailboxId, locked }: { mailboxId: string; locked: boo
 			await action();
 			setPassword("");
 			setConfirm("");
+			setCurrent("");
 			toast.add({ title });
-			await refresh();
+			// A lista de caixas, a senha e os endereços configurados mudam de uma vez.
+			await qc.invalidateQueries();
 		} catch (err) {
 			toast.add({ title: "Não foi possível concluir", description: err instanceof Error ? err.message : undefined, variant: "error" });
 		} finally {
@@ -148,38 +152,71 @@ function PasswordSection({ mailboxId, locked }: { mailboxId: string; locked: boo
 	return (
 		<Section
 			icon={<LockKeyIcon size={20} weight="duotone" />}
-			title="Senha da caixa"
-			description="Com senha, esta caixa só abre depois de informá-la (vale por 12 horas neste navegador). Quem esquecer a senha ainda pode excluir a caixa na tela inicial. O servidor MCP não acessa caixas com senha."
+			title="Proteção por senha"
+			description="Caixas protegidas somem da lista de caixas até você digitar a senha, que é a mesma para todas (vale por 12 horas neste navegador). O servidor MCP não acessa caixas protegidas."
 		>
-			<div className="grid gap-4 sm:grid-cols-2">
-				<Field label={locked ? "Nova senha" : "Senha"} htmlFor="mbx-password">
-					<input id="mbx-password" type="password" autoComplete="new-password" className={inputClass} value={password} onChange={(e) => setPassword(e.target.value)} />
-				</Field>
-				<Field label="Repita a senha" htmlFor="mbx-password2" hint={mismatch ? "As senhas não coincidem." : undefined}>
-					<input id="mbx-password2" type="password" autoComplete="new-password" className={inputClass} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-				</Field>
-			</div>
-			<div className="flex flex-wrap gap-2">
-				<Button
-					type="button"
-					variant="primary"
-					loading={busy}
-					disabled={password.length < 4 || password !== confirm}
-					onClick={() => run(() => api.setMailboxPassword(mailboxId, password), locked ? "Senha alterada" : "Senha definida")}
-				>
-					{locked ? "Alterar senha" : "Proteger com senha"}
-				</Button>
-				{locked && (
-					<>
-						<Button type="button" variant="secondary" disabled={busy} onClick={() => run(() => api.relockMailbox(mailboxId), "Caixa bloqueada")}>
+			{!locked ? (
+				<>
+					<div className="grid gap-4 sm:grid-cols-2">
+						{needsNew ? (
+							<>
+								<Field label="Crie uma senha" htmlFor="mbx-password">
+									<input id="mbx-password" type="password" autoComplete="new-password" className={inputClass} value={password} onChange={(e) => setPassword(e.target.value)} />
+								</Field>
+								<Field label="Repita a senha" htmlFor="mbx-password2" hint={mismatch ? "As senhas não coincidem." : "Mínimo de 4 caracteres."}>
+									<input id="mbx-password2" type="password" autoComplete="new-password" className={inputClass} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+								</Field>
+							</>
+						) : (
+							!vault?.unlocked && (
+								<Field label="Senha das caixas protegidas" htmlFor="mbx-password">
+									<input id="mbx-password" type="password" autoComplete="current-password" className={inputClass} value={password} onChange={(e) => setPassword(e.target.value)} />
+								</Field>
+							)
+						)}
+					</div>
+					<div>
+						<Button
+							type="button"
+							variant="primary"
+							loading={busy}
+							disabled={needsNew ? password.length < 4 || password !== confirm : !vault?.unlocked && !password}
+							onClick={() => run(() => api.protectMailbox(mailboxId, password || undefined), "Caixa protegida")}
+						>
+							Proteger esta caixa
+						</Button>
+					</div>
+				</>
+			) : (
+				<>
+					<div className="flex flex-wrap gap-2">
+						<Button type="button" variant="secondary" disabled={busy} onClick={() => run(() => api.lockVault(), "Caixas protegidas bloqueadas")}>
 							Bloquear agora
 						</Button>
-						<Button type="button" variant="secondary" disabled={busy} onClick={() => run(() => api.removeMailboxPassword(mailboxId), "Senha removida")}>
-							Remover senha
+						<Button type="button" variant="secondary" disabled={busy} onClick={() => run(() => api.unprotectMailbox(mailboxId), "Proteção removida desta caixa")}>
+							Remover proteção desta caixa
 						</Button>
-					</>
-				)}
-			</div>
+					</div>
+					<div className="space-y-3 border-t border-kumo-line pt-4">
+						<div className="text-[13px] font-medium text-kumo-strong">Alterar a senha (vale para todas as caixas protegidas)</div>
+						<div className="grid gap-3 sm:grid-cols-3">
+							<input type="password" autoComplete="current-password" aria-label="Senha atual" placeholder="Senha atual" className={inputClass} value={current} onChange={(e) => setCurrent(e.target.value)} />
+							<input type="password" autoComplete="new-password" aria-label="Nova senha" placeholder="Nova senha" className={inputClass} value={password} onChange={(e) => setPassword(e.target.value)} />
+							<input type="password" autoComplete="new-password" aria-label="Repita a nova senha" placeholder="Repita a nova senha" className={inputClass} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+						</div>
+						{mismatch && <p className="text-xs text-kumo-danger">As senhas não coincidem.</p>}
+						<Button
+							type="button"
+							variant="secondary"
+							loading={busy}
+							disabled={!current || password.length < 4 || password !== confirm}
+							onClick={() => run(() => api.changeVaultPassword(current, password), "Senha alterada")}
+						>
+							Alterar senha
+						</Button>
+					</div>
+				</>
+			)}
 		</Section>
 	);
 }

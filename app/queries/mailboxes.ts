@@ -31,8 +31,14 @@ export function useCreateMailbox() {
 			api.createMailbox(email, name),
 		onSuccess: () => {
 			qc.invalidateQueries({ queryKey: queryKeys.mailboxes.all });
+			// Apagar a última caixa protegida também apaga a senha.
+			qc.invalidateQueries({ queryKey: queryKeys.vault });
 		},
 	});
+}
+
+export function useVault() {
+	return useQuery({ queryKey: queryKeys.vault, queryFn: () => api.getVault() });
 }
 
 export function useUpdateMailbox() {
