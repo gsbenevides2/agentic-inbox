@@ -275,6 +275,9 @@ app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
 	if (gmailCfg.refreshToken) await revokeToken(c.env, gmailCfg.refreshToken);
 	await deleteGmailConfig(c.env, mailboxId.toLowerCase());
 	await c.env.BUCKET.delete(key); // TODO: also delete DO data and R2 attachment blobs
+	// Imagens do chat do assistente desta caixa.
+	const imgs = await c.env.BUCKET.list({ prefix: `assistant-images/${mailboxId}/` });
+	if (imgs.objects.length > 0) await c.env.BUCKET.delete(imgs.objects.map((o) => o.key));
 	await unmarkProtected(c.env, mailboxId); // senão uma caixa recriada com o mesmo endereço nasceria protegida
 	return c.body(null, 204);
 });
@@ -411,7 +414,26 @@ app.delete("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 const AssistantBody = z.object({
 	messages: z.array(z.any()).max(200),
 	userMessage: z.string().trim().min(1).max(4000),
-	images: z.array(z.string().regex(/^data:image\/(jpeg|png|webp);base64,/).max(1_500_000)).max(3).optional(),
+	imageIds: z.array(z.string().regex(/^[\w-]{8,64}$/)).max(3).optional(),
+});
+
+// Imagens do chat ficam no R2 (não no localStorage do navegador).
+const chatImageKey = (mailboxId: string, id: string) => `assistant-images/${mailboxId}/${id}`;
+
+app.post("/api/v1/mailboxes/:mailboxId/assistant/images", async (c: AppContext) => {
+	const body = (await c.req.json().catch(() => null)) as { image?: unknown } | null;
+	const m = typeof body?.image === "string" && body.image.length <= 2_000_000 ? body.image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/) : null;
+	if (!m) return c.json({ error: "Imagem inválida ou grande demais." }, 400);
+	const id = crypto.randomUUID();
+	const bytes = Uint8Array.from(atob(m[2]), (ch) => ch.charCodeAt(0));
+	await c.env.BUCKET.put(chatImageKey(decodeURIComponent(c.req.param("mailboxId") ?? ""), id), bytes, { httpMetadata: { contentType: m[1] } });
+	return c.json({ id });
+});
+
+app.get("/api/v1/mailboxes/:mailboxId/assistant/images/:id", async (c: AppContext) => {
+	const obj = await c.env.BUCKET.get(chatImageKey(decodeURIComponent(c.req.param("mailboxId") ?? ""), c.req.param("id") ?? ""));
+	if (!obj) return c.json({ error: "Imagem não encontrada." }, 404);
+	return new Response(obj.body, { headers: { "Content-Type": obj.httpMetadata?.contentType ?? "image/jpeg", "Cache-Control": "private, max-age=31536000, immutable" } });
 });
 
 app.post("/api/v1/mailboxes/:mailboxId/assistant", async (c: AppContext) => {
@@ -419,7 +441,16 @@ app.post("/api/v1/mailboxes/:mailboxId/assistant", async (c: AppContext) => {
 	if (!parsed.success) return c.json({ error: "Mensagem inválida." }, 400);
 	const mailboxId = decodeURIComponent(c.req.param("mailboxId") ?? "");
 	try {
-		const turn = await runAssistantTurn(c.env, mailboxId, parsed.data.messages, parsed.data.userMessage, parsed.data.images);
+		const images: string[] = [];
+		for (const id of parsed.data.imageIds ?? []) {
+			const obj = await c.env.BUCKET.get(chatImageKey(mailboxId, id));
+			if (!obj) return c.json({ error: "Imagem não encontrada. Anexe-a de novo." }, 400);
+			const bytes = new Uint8Array(await obj.arrayBuffer());
+			let bin = "";
+			for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+			images.push(`data:${obj.httpMetadata?.contentType ?? "image/jpeg"};base64,${btoa(bin)}`);
+		}
+		const turn = await runAssistantTurn(c.env, mailboxId, parsed.data.messages, parsed.data.userMessage, images);
 		return c.json(turn);
 	} catch (err) {
 		console.error("Falha no assistente (Workers AI):", err);

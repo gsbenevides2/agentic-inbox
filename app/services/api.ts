@@ -192,7 +192,9 @@ const api = {
 	syncGmail: (mailboxId: string) => post<GmailSyncResult>(`/api/v1/mailboxes/${mailboxId}/gmail/sync`, {}),
 	getContacts: (mailboxId: string, q: string) =>
 		get<{ email: string; count: number }[]>(`/api/v1/mailboxes/${mailboxId}/contacts?q=${encodeURIComponent(q)}`),
-	assistantChat: (mailboxId: string, body: { messages: unknown[]; userMessage: string; images?: string[] }) =>
+	uploadChatImage: (mailboxId: string, image: string) =>
+		post<{ id: string }>(`/api/v1/mailboxes/${mailboxId}/assistant/images`, { image }),
+	assistantChat: (mailboxId: string, body: { messages: unknown[]; userMessage: string; imageIds?: string[] }) =>
 		post<AssistantTurnResponse>(`/api/v1/mailboxes/${mailboxId}/assistant`, body, { timeoutMs: 180_000 }),
 	bulkEmailAction: (
 		mailboxId: string,

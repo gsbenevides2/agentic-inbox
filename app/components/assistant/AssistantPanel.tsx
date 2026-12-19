@@ -217,7 +217,7 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 	const [toDelete, setToDelete] = useState<Conversation | null>(null);
 	const taRef = useRef<HTMLTextAreaElement>(null);
 	const [input, setInput] = useState("");
-	const [pics, setPics] = useState<{ full: string; thumb: string }[]>([]);
+	const [pics, setPics] = useState<{ id: string; url: string }[]>([]);
 	const [full, setFull] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -227,7 +227,7 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 			api.assistantChat(mailboxId!, {
 				messages: useAssistantStore.getState().chats[mailboxId!]?.list.find((c) => c.id === convId)?.history ?? [],
 				userMessage: text,
-				images: images.length ? images : undefined,
+				imageIds: images.length ? images : undefined,
 			}),
 		// A resposta volta para a conversa que a originou, mesmo que o usuário troque de conversa enquanto espera.
 		onSuccess: (turn, { convId }) => {
@@ -267,12 +267,15 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 	if (!mailboxId) return null;
 
 	const addImages = async (files: File[]) => {
+		// A imagem vai para o R2; o chat guarda só o endereço dela.
 		const made = await Promise.all(
 			files.slice(0, 3 - pics.length).map((f) =>
-				Promise.all([imageToDataUrl(f), imageToDataUrl(f, 320)]).then(([full, thumb]) => ({ full, thumb }), () => null),
+				imageToDataUrl(f)
+					.then((full) => api.uploadChatImage(mailboxId!, full))
+					.then(({ id }) => ({ id, url: `/api/v1/mailboxes/${mailboxId}/assistant/images/${id}` }), () => null),
 			),
 		);
-		setPics((p) => [...p, ...made.filter((u): u is { full: string; thumb: string } => !!u)].slice(0, 3));
+		setPics((p) => [...p, ...made.filter((u): u is { id: string; url: string } => !!u)].slice(0, 3));
 	};
 
 	const send = (text: string) => {
@@ -282,8 +285,7 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 		setInput("");
 		setPics([]);
 		setShowHistory(false);
-		// A conversa guarda miniaturas (leves o bastante para o localStorage); o modelo recebe a imagem inteira.
-		chat.mutate({ text: t, convId: addUser(mailboxId, t, images.map((p) => p.thumb)), images: images.map((p) => p.full) });
+		chat.mutate({ text: t, convId: addUser(mailboxId, t, images.map((p) => p.url)), images: images.map((p) => p.id) });
 	};
 
 	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -451,7 +453,7 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 					<div className="rounded-2xl bg-kumo-control ring-1 ring-kumo-line transition-shadow focus-within:ring-2 focus-within:ring-kumo-brand/60">
 						{pics.length > 0 && (
 							<div className="flex flex-wrap gap-2 px-3 pt-3">
-								{pics.map(({ thumb: src }, i) => (
+								{pics.map(({ url: src }, i) => (
 									<div key={i} className="relative">
 										<img src={src} alt="" className="h-16 w-16 rounded-lg object-cover ring-1 ring-kumo-line" />
 										<button
