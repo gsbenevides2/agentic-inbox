@@ -1,3 +1,4 @@
+import { useState, type MouseEvent } from "react";
 import { Folders } from "shared/folders";
 import { formatDetailDate } from "~/lib/utils";
 import EmailIframe from "~/components/EmailIframe";
@@ -30,11 +31,40 @@ export function isSentMessage(email: Email, mailboxEmail?: string) {
 }
 
 export function RecipientsLine({ email }: { email: Email }) {
+	const [open, setOpen] = useState(false);
+	const rows = [
+		["para", email.recipient || "—"],
+		["cc", email.cc],
+		["cco", email.bcc],
+	].filter(([, v]) => v);
+	// Só vale expandir se há muita gente (a linha compacta corta o resto).
+	const many = rows.map(([, v]) => v).join(", ").split(",").length > 2;
+	const toggle = (e: MouseEvent) => {
+		e.stopPropagation(); // o cabeçalho da mensagem também reage a clique
+		setOpen((o) => !o);
+	};
 	return (
-		<div className="truncate text-xs text-kumo-subtle">
-			para {email.recipient || "—"}
-			{email.cc ? <> · cc {email.cc}</> : null}
-			{email.bcc ? <> · cco {email.bcc}</> : null}
+		<div className="text-xs text-kumo-subtle">
+			{open ? (
+				<div className="space-y-0.5 break-words">
+					{rows.map(([k, v]) => (
+						<div key={k}>
+							<span className="font-medium">{k}</span> {v}
+						</div>
+					))}
+				</div>
+			) : (
+				<div className="truncate">
+					para {email.recipient || "—"}
+					{email.cc ? <> · cc {email.cc}</> : null}
+					{email.bcc ? <> · cco {email.bcc}</> : null}
+				</div>
+			)}
+			{many && (
+				<button type="button" onClick={toggle} className="mt-0.5 cursor-pointer bg-transparent text-kumo-brand hover:underline">
+					{open ? "ocultar" : "ver todos"}
+				</button>
+			)}
 		</div>
 	);
 }
