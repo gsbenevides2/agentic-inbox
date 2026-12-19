@@ -64,7 +64,7 @@ export default function Modal({
 		<Dialog.Root open={open} onOpenChange={onOpenChange}>
 			<Dialog
 				size="base"
-				className={`w-full ${WIDTHS[width]} !min-w-0 p-0 ring-1 ring-kumo-line shadow-2xl shadow-black/50`}
+				className={`z-[80] w-full ${WIDTHS[width]} !min-w-0 p-0 ring-1 ring-kumo-line shadow-2xl shadow-black/50`}
 			>
 				<div className="flex items-start gap-4 px-6 pt-6 pb-5">
 					{icon && (

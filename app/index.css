@@ -283,3 +283,9 @@ body {
 	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
 	line-height: 1.55 !important;
 }
+
+/* Modais ficam acima de painéis em tela cheia (assistente z-50, editor z-60). O fundo escurecido do
+   Kumo não aceita className, então é alcançado por seletor; o popup recebe z-[80] em ui/Modal. */
+.fixed.inset-0.bg-kumo-overlay {
+	z-index: 79;
+}
