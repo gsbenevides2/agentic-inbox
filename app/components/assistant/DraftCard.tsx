@@ -4,7 +4,9 @@
 
 import { CheckCircleIcon, PencilSimpleLineIcon, PaperPlaneTiltIcon } from "@phosphor-icons/react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { springSnappy, springSoft } from "~/lib/motion";
 import { htmlToPlainText, splitEmailList, toEmailListValue } from "~/lib/utils";
 import { useUIStore } from "~/hooks/useUIStore";
 import { useEmail } from "~/queries/emails";
@@ -60,10 +62,28 @@ export default function DraftCard({ mailboxId, draftId }: { mailboxId: string; d
 
 	if (sent) {
 		return (
-			<div className={`${shell} flex items-center gap-2 text-[13px] text-kumo-strong`}>
-				<CheckCircleIcon size={16} weight="fill" className="text-kumo-success" />
+			<motion.div
+				key="sent"
+				initial={{ opacity: 0, y: 8, scale: 0.97 }}
+				animate={{ opacity: 1, y: 0, scale: 1 }}
+				transition={springSoft}
+				className={`${shell} relative flex items-center gap-2 overflow-hidden text-[13px] text-kumo-strong`}
+			>
+				<motion.span initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ ...springSnappy, delay: 0.12 }} className="flex">
+					<CheckCircleIcon size={16} weight="fill" className="text-kumo-success" />
+				</motion.span>
 				Enviado para {draft?.recipient || "o destinatário"}.
-			</div>
+				{/* Avião que cruza o cartão ao concluir */}
+				<motion.span
+					aria-hidden
+					className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 text-kumo-brand"
+					initial={{ x: -20, opacity: 1 }}
+					animate={{ x: 420, opacity: 0 }}
+					transition={{ duration: 0.7, ease: "easeIn" }}
+				>
+					<PaperPlaneTiltIcon size={16} weight="fill" />
+				</motion.span>
+			</motion.div>
 		);
 	}
 
@@ -82,7 +102,24 @@ export default function DraftCard({ mailboxId, draftId }: { mailboxId: string; d
 	const preview = htmlToPlainText(draft.body ?? "").trim();
 
 	return (
-		<div className={shell}>
+		<motion.div
+			className={`${shell} relative overflow-hidden`}
+			initial={false}
+			animate={send.isPending ? { opacity: 0.75, scale: 0.985 } : { opacity: 1, scale: 1 }}
+			transition={springSoft}
+		>
+			{/* Barra indeterminada enquanto envia */}
+			<AnimatePresence>
+				{send.isPending && (
+					<motion.span
+						className="absolute inset-x-0 top-0 h-0.5 origin-left bg-kumo-brand"
+						initial={{ scaleX: 0, opacity: 0 }}
+						animate={{ scaleX: [0.1, 0.9, 0.3], x: ["0%", "5%", "60%"], opacity: 1 }}
+						exit={{ opacity: 0 }}
+						transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
+					/>
+				)}
+			</AnimatePresence>
 			<div className="mb-1.5 flex items-center gap-2">
 				<span className="rounded bg-kumo-warning/15 px-1.5 text-[11px] font-medium text-kumo-warning">Rascunho</span>
 				<span className="min-w-0 truncate text-[12px] text-kumo-subtle">Para: {draft.recipient || "(sem destinatário)"}</span>
@@ -113,7 +150,16 @@ export default function DraftCard({ mailboxId, draftId }: { mailboxId: string; d
 							disabled={send.isPending}
 							className="rounded-md bg-kumo-brand px-3 py-1 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60"
 						>
-							{send.isPending ? "Enviando…" : "Confirmar envio"}
+							{send.isPending ? (
+								<span className="inline-flex items-center gap-1">
+									<motion.span animate={{ x: [0, 4, 0], y: [0, -3, 0] }} transition={{ duration: 0.8, repeat: Infinity }} className="flex">
+										<PaperPlaneTiltIcon size={12} weight="fill" />
+									</motion.span>
+									Enviando…
+								</span>
+							) : (
+								"Confirmar envio"
+							)}
 						</button>
 					</div>
 				</div>
@@ -137,6 +183,6 @@ export default function DraftCard({ mailboxId, draftId }: { mailboxId: string; d
 					</button>
 				</div>
 			)}
-		</div>
+		</motion.div>
 	);
 }
