@@ -143,7 +143,7 @@ export function getSignatureBlock(settings?: {
 		const content = sig.html
 			? DOMPurify.sanitize(sig.html)
 			: escapeHtml(sig.text || "");
-		return `<div style="border-top: 1px solid #ccc; margin-top: 16px; padding-top: 12px;">${content}</div>`;
+		return `<div data-raw-html="signature" style="border-top: 1px solid #ccc; margin-top: 16px; padding-top: 12px;">${content}</div>`;
 	}
 	return "";
 }

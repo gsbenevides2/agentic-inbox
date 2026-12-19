@@ -26,6 +26,12 @@ export function formatHtml(html: string): string {
  */
 export function isComplexHtml(html: string): boolean {
 	if (!html) return false;
+	// Blocos data-raw-html (assinatura) o editor visual preserva; só o resto conta.
+	if (html.includes("data-raw-html") && typeof DOMParser !== "undefined") {
+		const doc = new DOMParser().parseFromString(html, "text/html");
+		doc.querySelectorAll("[data-raw-html]").forEach((e) => e.remove());
+		html = doc.body.innerHTML;
+	}
 	return /<(?:table|style|center|font|head|body|html|section|header|footer|button|form|svg)\b/i.test(html);
 }
 

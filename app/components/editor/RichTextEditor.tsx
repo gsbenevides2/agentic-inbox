@@ -37,6 +37,7 @@ import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/r
 import StarterKit from "@tiptap/starter-kit";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { isComplexHtml } from "~/lib/html";
+import { RawHtml } from "./RawHtml";
 import { inputClass } from "~/components/ui/Field";
 import { ToolButton, ToolDivider, ToolbarPopover } from "./ToolbarPopover";
 
@@ -518,6 +519,7 @@ export default function RichTextEditor({
 			Color,
 			Highlight.configure({ multicolor: true }),
 			Placeholder.configure({ placeholder }),
+			RawHtml,
 		],
 		content: value,
 		editorProps: {

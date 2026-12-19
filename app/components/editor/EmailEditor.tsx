@@ -3,6 +3,8 @@ import {
 	CodeIcon,
 	ColumnsIcon,
 	DesktopIcon,
+	ArrowsInSimpleIcon,
+	ArrowsOutSimpleIcon,
 	DeviceMobileIcon,
 	EyeIcon,
 	FileHtmlIcon,
@@ -12,7 +14,8 @@ import {
 	WarningIcon,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { EASE_OUT } from "~/lib/motion";
 import EmailIframe, { type EmailRenderTheme } from "~/components/EmailIframe";
 import { SegmentedControl } from "~/components/ui/Field";
@@ -66,6 +69,14 @@ export default function EmailEditor({ value, onChange, format, onFormatChange, p
 	const [previewTheme, setPreviewTheme] = useState<EmailRenderTheme>("light");
 	const [confirmVisual, setConfirmVisual] = useState(false);
 	const [confirmTemplate, setConfirmTemplate] = useState(false);
+	const [full, setFull] = useState(false);
+
+	useEffect(() => {
+		if (!full) return;
+		const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFull(false);
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [full]);
 
 	const switchFormat = (next: BodyFormat) => {
 		if (next === format) return;
@@ -108,8 +119,12 @@ export default function EmailEditor({ value, onChange, format, onFormatChange, p
 		</div>
 	);
 
-	return (
-		<div className="flex flex-col overflow-hidden rounded-xl bg-kumo-base ring-1 ring-kumo-line focus-within:ring-kumo-interact">
+	const editor = (
+		<div
+			className={`flex flex-col overflow-hidden bg-kumo-base ${
+				full ? "fixed inset-0 z-[60]" : "rounded-xl ring-1 ring-kumo-line focus-within:ring-kumo-interact"
+			}`}
+		>
 			{/* Barra de modo */}
 			<div className="flex flex-wrap items-center gap-2 border-b border-kumo-line px-2 py-1.5">
 				<SegmentedControl
@@ -163,9 +178,15 @@ export default function EmailEditor({ value, onChange, format, onFormatChange, p
 						</Button>
 					</>
 				)}
+				<div className={format === "html" ? "" : "ml-auto"}>
+					<IconToggle label={full ? "Sair da tela cheia (Esc)" : "Editar em tela cheia"} active={full} onClick={() => setFull((v) => !v)}>
+						{full ? <ArrowsInSimpleIcon size={15} /> : <ArrowsOutSimpleIcon size={15} />}
+					</IconToggle>
+				</div>
 			</div>
 
 			<motion.div
+				className={full ? "min-h-0 flex-1 overflow-y-auto" : ""}
 				key={format}
 				initial={{ opacity: 0, y: 4 }}
 				animate={{ opacity: 1, y: 0 }}
@@ -182,7 +203,7 @@ export default function EmailEditor({ value, onChange, format, onFormatChange, p
 					}}
 				/>
 			) : (
-				<div className="h-[min(68vh,620px)] min-h-[360px]">
+				<div className={full ? "h-full" : "h-[min(68vh,620px)] min-h-[360px]"}>
 					<div className={`grid h-full ${view === "split" ? "grid-cols-1 grid-rows-2 lg:grid-cols-2 lg:grid-rows-1" : "grid-cols-1"}`}>
 						{view !== "preview" && (
 							<div className={`min-h-0 ${view === "split" ? "border-b border-kumo-line lg:border-b-0 lg:border-r" : ""}`}>
@@ -241,4 +262,7 @@ export default function EmailEditor({ value, onChange, format, onFormatChange, p
 			/>
 		</div>
 	);
+
+	// Em tela cheia o editor sai do fluxo (portal), para nenhum ancestral com transform prender o `fixed`.
+	return full ? createPortal(editor, document.body) : editor;
 }
