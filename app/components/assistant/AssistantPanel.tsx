@@ -8,6 +8,8 @@ import {
 	ArrowsLeftRightIcon,
 	ArrowsOutSimpleIcon,
 	CheckIcon,
+	CornersInIcon,
+	CornersOutIcon,
 	PaperPlaneRightIcon,
 	SparkleIcon,
 	XIcon,
@@ -101,6 +103,7 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 	const items = conversation?.items ?? [];
 	const { setOpen, setSide, setPlacement, addUser, finishTurn, addError, clear } = useAssistantStore();
 	const [input, setInput] = useState("");
+	const [full, setFull] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
 
 	const chat = useMutation({
@@ -119,6 +122,13 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 		if (el) el.scrollTop = el.scrollHeight;
 	}, [items.length, chat.isPending]);
 
+	useEffect(() => {
+		if (!full) return;
+		const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && setFull(false);
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [full]);
+
 	if (!mailboxId) return null;
 
 	const send = (text: string) => {
@@ -136,8 +146,9 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 	};
 
 	// Mobile: sempre tela cheia. No desktop: flutuante no canto ou acoplado à lateral.
-	const frame =
-		placement === "float"
+	const frame = full
+		? "fixed inset-0 z-50"
+		: placement === "float"
 			? `fixed inset-0 z-50 md:inset-auto md:bottom-4 md:h-[min(680px,calc(100dvh-2rem))] md:w-[400px] md:rounded-2xl md:shadow-2xl md:shadow-black/50 md:ring-1 md:ring-kumo-line ${
 					side === "left" ? "md:left-4" : "md:right-4"
 				}`
@@ -145,12 +156,16 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 					side === "left" ? "md:border-r" : "md:order-last md:border-l"
 				} md:border-kumo-line`;
 
+	// Em tela cheia, o conteúdo fica numa coluna central para a leitura não esticar.
+	const col = full ? "mx-auto w-full max-w-3xl" : "";
+
 	return (
 		<aside
 			aria-label="Assistente de IA"
 			className={`${frame} flex flex-col overflow-hidden bg-kumo-elevated text-kumo-default`}
 		>
-			<header className="flex h-14 shrink-0 items-center gap-2 border-b border-kumo-line px-3">
+			<header className="shrink-0 border-b border-kumo-line">
+			<div className={`${col} flex h-14 items-center gap-2 px-3`}>
 				<SparkleIcon size={18} weight="fill" className="shrink-0 text-kumo-brand" />
 				<div className="min-w-0 flex-1">
 					<div className="truncate text-[14px] font-semibold">Assistente</div>
@@ -171,12 +186,17 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 				<IconButton label="Nova conversa" onClick={() => clear(mailboxId)}>
 					<ArrowCounterClockwiseIcon size={16} />
 				</IconButton>
+				<IconButton label={full ? "Sair da tela cheia (Esc)" : "Tela cheia"} onClick={() => setFull((v) => !v)}>
+					{full ? <CornersInIcon size={16} /> : <CornersOutIcon size={16} />}
+				</IconButton>
 				<IconButton label="Fechar assistente" onClick={() => setOpen(false)}>
 					<XIcon size={16} />
 				</IconButton>
+			</div>
 			</header>
 
-			<div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+			<div ref={scrollRef} className="flex-1 overflow-y-auto">
+			<div className={`${col} space-y-4 px-3 py-4`}>
 				{items.length === 0 ? (
 					<div className="space-y-3">
 						<p className="text-[13px] leading-relaxed text-kumo-subtle">
@@ -209,14 +229,16 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 					</div>
 				)}
 			</div>
+			</div>
 
 			<form
-				className="flex shrink-0 items-end gap-2 border-t border-kumo-line p-3"
+				className="shrink-0 border-t border-kumo-line"
 				onSubmit={(e) => {
 					e.preventDefault();
 					send(input);
 				}}
 			>
+				<div className={`${col} flex items-end gap-2 p-3`}>
 				<textarea
 					value={input}
 					onChange={(e) => setInput(e.target.value)}
@@ -235,6 +257,7 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 				>
 					<PaperPlaneRightIcon size={16} weight="bold" />
 				</button>
+				</div>
 			</form>
 		</aside>
 	);
