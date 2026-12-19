@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { StoredAttachment } from "./lib/attachments";
 import { describeAiError, runAssistantTurn } from "./lib/assistant";
 import { getAiSettings, saveAiSettings, toView } from "./lib/ai-settings";
-import { AI_MODELS, type AiUsageSummary } from "../shared/ai";
+import { AI_MODEL_ID_RE, type AiUsageSummary } from "../shared/ai";
 import {
 	GmailError,
 	consumeOAuthState,
@@ -330,8 +330,8 @@ app.get("/api/v1/ai/settings", async (c) => c.json(toView(await getAiSettings(c.
 app.put("/api/v1/ai/settings", async (c) => {
 	const body = (await c.req.json().catch(() => null)) as { model?: unknown } | null;
 	if (!body || typeof body !== "object") return c.json({ error: "Configurações inválidas." }, 400);
-	const model = typeof body.model === "string" ? body.model : "";
-	if (!AI_MODELS.some((m) => m.id === model)) return c.json({ error: "Modelo inválido." }, 400);
+	const model = typeof body.model === "string" ? body.model.trim() : "";
+	if (!AI_MODEL_ID_RE.test(model)) return c.json({ error: "Modelo inválido." }, 400);
 	return c.json(toView(await saveAiSettings(c.env, { model })));
 });
 

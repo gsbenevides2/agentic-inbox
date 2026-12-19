@@ -2,7 +2,7 @@
  * Configurações do assistente de IA (Workers AI), guardadas em R2.
  * Não há chave de API: o acesso ao modelo é pelo binding `AI` do Worker.
  */
-import { AI_MODELS, DEFAULT_AI_MODEL, type AiSettingsView } from "../../shared/ai";
+import { AI_MODEL_ID_RE, DEFAULT_AI_MODEL, type AiSettingsView } from "../../shared/ai";
 import type { Env } from "../types";
 
 const AI_SETTINGS_KEY = "config/ai.json";
@@ -11,8 +11,8 @@ export type StoredAiSettings = { model: string };
 
 function normalize(raw: unknown): StoredAiSettings {
 	const model = (raw as Partial<StoredAiSettings> | null)?.model;
-	// Modelo salvo que saiu do catálogo volta ao padrão.
-	return { model: AI_MODELS.some((m) => m.id === model) ? model! : DEFAULT_AI_MODEL };
+	// Id fora do padrão do Workers AI (ex.: id antigo do OpenRouter) volta ao padrão.
+	return { model: model && AI_MODEL_ID_RE.test(model) ? model : DEFAULT_AI_MODEL };
 }
 
 export async function getAiSettings(env: Env): Promise<StoredAiSettings> {

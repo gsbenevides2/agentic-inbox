@@ -2,7 +2,7 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
-import { Loader, useKumoToastManager } from "@cloudflare/kumo";
+import { Button, Loader, useKumoToastManager } from "@cloudflare/kumo";
 import {
 	ChartBarIcon,
 	CheckIcon,
@@ -13,7 +13,7 @@ import { useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { AI_MODELS, type AiModelInfo, type AiUsageSummary } from "shared/ai";
 import SettingsTabs from "~/components/SettingsTabs";
-import { SegmentedControl } from "~/components/ui/Field";
+import { inputClass, SegmentedControl } from "~/components/ui/Field";
 import { Callout, Section } from "~/components/ui/SettingsParts";
 import { staggerContainer } from "~/lib/motion";
 import { useAiSettings, useAiUsage, useUpdateAiSettings } from "~/queries/ai";
@@ -45,14 +45,17 @@ function ModelSection() {
 	const toast = useKumoToastManager();
 	const settings = useAiSettings();
 	const update = useUpdateAiSettings();
+	const [custom, setCustom] = useState("");
 	const current = settings.data?.model;
 
 	const choose = async (m: AiModelInfo) => {
 		try {
 			await update.mutateAsync({ model: m.id });
 			toast.add({ title: "Modelo alterado", description: m.name });
+			return true;
 		} catch (err) {
 			toast.add({ title: "Não foi possível alterar o modelo", description: errMessage(err), variant: "error" });
+			return false;
 		}
 	};
 
@@ -62,6 +65,29 @@ function ModelSection() {
 			title="Modelo do assistente"
 			description="Modelos do Workers AI da Cloudflare. Não precisa de chave de API: o acesso é pelo próprio Worker. Todos aceitam ferramentas (buscar e ler e-mails, criar rascunhos)."
 		>
+			<form
+				className="flex gap-2"
+				onSubmit={(e) => {
+					e.preventDefault();
+					const id = custom.trim();
+					if (id) choose({ id, name: id, contextLength: null }).then((ok) => ok && setCustom(""));
+				}}
+			>
+				<input
+					className={inputClass}
+					value={custom}
+					onChange={(e) => setCustom(e.target.value)}
+					placeholder="Outro modelo: @cf/… (ex.: @cf/moonshotai/kimi-k2.5)"
+					aria-label="Id de outro modelo do Workers AI"
+					spellCheck={false}
+				/>
+				<Button type="submit" variant="primary" disabled={!custom.trim()} loading={update.isPending}>
+					Usar
+				</Button>
+			</form>
+			{current && !AI_MODELS.some((m) => m.id === current) && (
+				<Callout tone="info">Em uso: modelo personalizado <span className="font-medium">{current}</span>.</Callout>
+			)}
 			<ul className="divide-y divide-kumo-line overflow-hidden rounded-xl ring-1 ring-kumo-line">
 				{AI_MODELS.map((m) => {
 					const active = m.id === current;

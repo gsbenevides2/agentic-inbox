@@ -63,7 +63,7 @@ const TOOL_DEFS: ToolDef[] = [
 	{
 		name: "search_emails",
 		description:
-			"Busca e-mails com filtros combinados. Todos os campos são opcionais. Retorna até `limit` resultados (padrão 20) e o total encontrado. Para listar sem texto, deixe `query` vazio.",
+			"Busca e-mails com filtros combinados. Todos os campos são opcionais. Retorna até `limit` resultados (padrão 10) e o total encontrado. Para listar sem texto, deixe `query` vazio.",
 		input_schema: {
 			type: "object",
 			properties: {
@@ -173,7 +173,7 @@ function compactEmail(e: Record<string, unknown>) {
 		thread_id: e.thread_id ?? null,
 		snippet:
 			typeof e.snippet === "string"
-				? e.snippet.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200)
+				? e.snippet.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120)
 				: undefined,
 	};
 }
@@ -199,7 +199,7 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: ToolCo
 		}
 
 		case "search_emails": {
-			const limit = Math.min(Math.max(Number(input.limit) || 20, 1), MAX_LIMIT);
+			const limit = Math.min(Math.max(Number(input.limit) || 10, 1), MAX_LIMIT);
 			const options: Record<string, unknown> = {
 				query: typeof input.query === "string" ? input.query : "",
 				folder: typeof input.folder === "string" && input.folder ? input.folder : undefined,
@@ -351,6 +351,7 @@ async function runModel(env: Env, model: string, messages: Message[]): Promise<M
 		messages,
 		tools: TOOLS,
 		max_tokens: 4000,
+		temperature: 0.2,
 	})) as any;
 
 	const choice = res?.choices?.[0];
