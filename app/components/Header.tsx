@@ -74,7 +74,7 @@ export default function Header() {
 	};
 
 	return (
-		<header className="relative z-10 flex h-14 shrink-0 items-center gap-2 border-b border-kumo-line px-3 md:px-4">
+		<header className="relative z-20 flex h-14 shrink-0 items-center gap-2 border-b border-kumo-line px-3 md:px-4">
 			<Button
 				variant="ghost"
 				shape="square"
