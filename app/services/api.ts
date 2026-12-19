@@ -149,6 +149,14 @@ const api = {
 		put<Mailbox>(`/api/v1/mailboxes/${mailboxId}`, { settings }),
 	deleteMailbox: (mailboxId: string) =>
 		del<void>(`/api/v1/mailboxes/${mailboxId}`),
+	unlockMailbox: (mailboxId: string, password: string) =>
+		post<{ ok: true }>(`/api/v1/mailboxes/${mailboxId}/unlock`, { password }),
+	setMailboxPassword: (mailboxId: string, password: string) =>
+		put<{ ok: true }>(`/api/v1/mailboxes/${mailboxId}/lock`, { password }),
+	removeMailboxPassword: (mailboxId: string) =>
+		del<void>(`/api/v1/mailboxes/${mailboxId}/lock`),
+	relockMailbox: (mailboxId: string) =>
+		post<{ ok: true }>(`/api/v1/mailboxes/${mailboxId}/relock`, {}),
 
 	// Emails
 	listEmails: (mailboxId: string, params: Record<string, string>, opts?: { signal?: AbortSignal }) =>

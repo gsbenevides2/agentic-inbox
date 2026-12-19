@@ -44,6 +44,17 @@ import {
 } from "../shared/settings";
 import type { Env } from "./types";
 import { requireMailbox, type MailboxContext } from "./lib/mailbox";
+import {
+	checkPassword,
+	getLock,
+	grantAccess,
+	hasAccess,
+	listLockedIds,
+	MIN_PASSWORD_LENGTH,
+	removeLock,
+	revokeAccess,
+	setPassword,
+} from "./lib/lock";
 
 type AppContext = Context<MailboxContext>;
 
@@ -106,6 +117,18 @@ app.use("/api/*", cors({
 	},
 }));
 app.use("/api/v1/mailboxes/:mailboxId/*", requireMailbox);
+
+// Caixas com senha: tudo sob /mailboxes/:id/* exige o cookie de desbloqueio.
+// Ficam livres: ver o resumo da caixa (sem configurações), excluí-la (para quem perdeu a
+// senha) e a própria rota de desbloqueio.
+app.use("/api/v1/mailboxes/:mailboxId/*", async (c, next) => {
+	const mailboxId = decodeURIComponent(c.req.param("mailboxId") ?? "");
+	const isRoot = /^\/api\/v1\/mailboxes\/[^/]+\/?$/.test(c.req.path);
+	if ((isRoot && (c.req.method === "GET" || c.req.method === "DELETE")) || c.req.path.endsWith("/unlock")) return next();
+	const lock = await getLock(c.env, mailboxId);
+	if (!(await hasAccess(c, mailboxId, lock))) return c.json({ error: "Caixa protegida por senha.", locked: true }, 401);
+	await next();
+});
 
 // Caixas com Gmail: depois de qualquer alteração local (lido, estrela, pasta,
 // exclusão, lote), envia o que ficou pendente sem atrasar a resposta.
@@ -171,8 +194,8 @@ app.post("/api/v1/settings/gotify/test", async (c) => {
 // -- Mailboxes ------------------------------------------------------
 
 app.get("/api/v1/mailboxes", async (c) => {
-	const allMailboxes = await listMailboxes(c.env.BUCKET);
-	return c.json(allMailboxes.map((m) => ({ ...m, name: m.id })));
+	const [allMailboxes, locked] = await Promise.all([listMailboxes(c.env.BUCKET), listLockedIds(c.env)]);
+	return c.json(allMailboxes.map((m) => ({ ...m, name: m.id, locked: locked.has(m.id) })));
 });
 
 /** Grava a caixa (configurações no R2 e pastas no Durable Object). Null se já existe. */
@@ -214,7 +237,12 @@ app.get("/api/v1/mailboxes/:mailboxId", async (c) => {
 	const mailboxId = c.req.param("mailboxId")!;
 	const obj = await c.env.BUCKET.get(`mailboxes/${mailboxId}.json`);
 	if (!obj) return c.json({ error: "Caixa não encontrada." }, 404);
-	return c.json({ id: mailboxId, name: mailboxId, email: mailboxId, settings: await obj.json() });
+	const lock = await getLock(c.env, mailboxId);
+	// Trancada: só o resumo, sem configurações (assinatura, encaminhamento…).
+	if (lock && !(await hasAccess(c, mailboxId, lock))) {
+		return c.json({ id: mailboxId, name: mailboxId, email: mailboxId, locked: true, unlocked: false });
+	}
+	return c.json({ id: mailboxId, name: mailboxId, email: mailboxId, locked: !!lock, unlocked: true, settings: await obj.json() });
 });
 
 app.put("/api/v1/mailboxes/:mailboxId", async (c) => {
@@ -235,7 +263,47 @@ app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
 	if (gmailCfg.refreshToken) await revokeToken(c.env, gmailCfg.refreshToken);
 	await deleteGmailConfig(c.env, mailboxId.toLowerCase());
 	await c.env.BUCKET.delete(key); // TODO: also delete DO data and R2 attachment blobs
+	await removeLock(c.env, mailboxId); // a senha some junto, senão uma caixa recriada nasceria trancada
+	revokeAccess(c, mailboxId);
 	return c.body(null, 204);
+});
+
+// -- Senha da caixa -------------------------------------------------
+
+app.post("/api/v1/mailboxes/:mailboxId/unlock", async (c: AppContext) => {
+	const mailboxId = decodeURIComponent(c.req.param("mailboxId") ?? "");
+	const body = (await c.req.json().catch(() => null)) as { password?: unknown } | null;
+	const lock = await getLock(c.env, mailboxId);
+	if (!lock) return c.json({ ok: true });
+	if (typeof body?.password !== "string" || !(await checkPassword(lock, body.password))) {
+		return c.json({ error: "Senha incorreta." }, 401);
+	}
+	await grantAccess(c, lock, mailboxId);
+	return c.json({ ok: true });
+});
+
+/** Define ou troca a senha (a rota já exige a caixa desbloqueada, se houver senha). */
+app.put("/api/v1/mailboxes/:mailboxId/lock", async (c: AppContext) => {
+	const mailboxId = decodeURIComponent(c.req.param("mailboxId") ?? "");
+	const body = (await c.req.json().catch(() => null)) as { password?: unknown } | null;
+	if (typeof body?.password !== "string" || body.password.length < MIN_PASSWORD_LENGTH || body.password.length > 200) {
+		return c.json({ error: `A senha precisa ter ao menos ${MIN_PASSWORD_LENGTH} caracteres.` }, 400);
+	}
+	await grantAccess(c, await setPassword(c.env, mailboxId, body.password), mailboxId);
+	return c.json({ ok: true });
+});
+
+app.delete("/api/v1/mailboxes/:mailboxId/lock", async (c: AppContext) => {
+	const mailboxId = decodeURIComponent(c.req.param("mailboxId") ?? "");
+	await removeLock(c.env, mailboxId);
+	revokeAccess(c, mailboxId);
+	return c.body(null, 204);
+});
+
+/** Tranca de novo agora, sem esperar o cookie expirar. */
+app.post("/api/v1/mailboxes/:mailboxId/relock", async (c: AppContext) => {
+	revokeAccess(c, decodeURIComponent(c.req.param("mailboxId") ?? ""));
+	return c.json({ ok: true });
 });
 
 // -- Emails ---------------------------------------------------------

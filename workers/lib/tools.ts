@@ -31,6 +31,7 @@ import { getAppSettings, getMailboxSettings, resolvePublicUrl } from "./settings
 import { Folders } from "../../shared/folders";
 import { resolveTrackingSettings } from "../../shared/settings";
 import type { Env } from "../types";
+import { listLockedIds } from "./lock";
 
 // ── Type casts for DO methods not on the base stub type ────────────
 type MailboxSearchStub = {
@@ -43,7 +44,8 @@ type MailboxSearchStub = {
 // ── list_mailboxes ─────────────────────────────────────────────────
 
 export async function toolListMailboxes(env: Env) {
-	return listMailboxes(env.BUCKET);
+	const locked = await listLockedIds(env);
+	return (await listMailboxes(env.BUCKET)).filter((m) => !locked.has(m.id));
 }
 
 // ── list_emails ────────────────────────────────────────────────────

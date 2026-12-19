@@ -9,6 +9,7 @@ import {
 	EnvelopeSimpleIcon,
 	EnvelopeSimpleOpenIcon,
 	GlobeSimpleIcon,
+	LockKeyIcon,
 	PlusIcon,
 	TrashIcon,
 	WarningCircleIcon,
@@ -133,7 +134,7 @@ export default function HomeRoute() {
 	const accounts = [
 		...emailAddresses.map((addr) => ({ id: addr, email: addr })),
 		...mailboxes.filter((m) => !configuredSet.has(m.email.toLowerCase())).map((m) => ({ id: m.id, email: m.email })),
-	].map((a) => ({ ...a, name: a.email.split("@")[0] || a.email, removable: !configuredSet.has(a.email.toLowerCase()) }));
+	].map((a) => ({ ...a, locked: !!mailboxes.find((m) => m.id === a.id)?.locked, name: a.email.split("@")[0] || a.email, removable: !configuredSet.has(a.email.toLowerCase()) }));
 	const isLoading = !configData;
 	const previewEmail = `${newPrefix || "nome"}@${selectedDomain || "dominio.com"}`;
 	const previewName = newName.trim() || newPrefix || "Nome";
@@ -210,7 +211,10 @@ export default function HomeRoute() {
 							>
 								<Avatar name={account.name} email={account.email} size="lg" />
 								<div className="min-w-0 flex-1">
-									<div className="truncate text-sm font-semibold capitalize text-kumo-default">{account.name}</div>
+									<div className="flex items-center gap-1.5 truncate text-sm font-semibold capitalize text-kumo-default">
+										{account.name}
+										{account.locked && <LockKeyIcon size={13} weight="fill" className="shrink-0 text-kumo-subtle" aria-label="Protegida por senha" />}
+									</div>
 									<div className="truncate text-[13px] text-kumo-subtle">{account.email}</div>
 								</div>
 								{account.removable && (

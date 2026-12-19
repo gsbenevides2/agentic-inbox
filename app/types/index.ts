@@ -34,6 +34,10 @@ export interface Mailbox {
 	id: string;
 	email: string;
 	name: string;
+	/** Caixa protegida por senha. */
+	locked?: boolean;
+	/** Só no detalhe da caixa: false se ainda falta digitar a senha (sem `settings`). */
+	unlocked?: boolean;
 	settings?: MailboxSettings;
 }
 

@@ -13,6 +13,7 @@ import {
 	EyeSlashIcon,
 	GlobeIcon,
 	InfoIcon,
+	LockKeyIcon,
 	PaperPlaneTiltIcon,
 	PlugsConnectedIcon,
 	SignatureIcon,
@@ -22,6 +23,7 @@ import {
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import {
 	type AppSettings,
@@ -40,6 +42,7 @@ import { usePwa } from "~/hooks/usePwa";
 import { collapseVariants, springSoft, staggerContainer, staggerItem } from "~/lib/motion";
 import { type BodyFormat, isComplexHtml } from "~/lib/html";
 import { htmlToPlainText } from "~/lib/utils";
+import api from "~/services/api";
 import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
 import { useAppSettings, useTestGotify, useUpdateAppSettings } from "~/queries/settings";
 
@@ -116,6 +119,70 @@ function CopyField({ value }: { value: string }) {
 }
 
 type PublicCheck = { state: "idle" } | { state: "checking" } | { state: "ok" } | { state: "blocked"; message: string };
+
+/** Senha opcional para abrir a caixa. Age direto no servidor, sem passar pelo botão Salvar da página. */
+function PasswordSection({ mailboxId, locked }: { mailboxId: string; locked: boolean }) {
+	const toast = useKumoToastManager();
+	const qc = useQueryClient();
+	const [password, setPassword] = useState("");
+	const [confirm, setConfirm] = useState("");
+	const [busy, setBusy] = useState(false);
+	const mismatch = confirm !== "" && confirm !== password;
+	const refresh = () => qc.invalidateQueries({ queryKey: ["mailboxes"] });
+
+	const run = async (action: () => Promise<unknown>, title: string) => {
+		setBusy(true);
+		try {
+			await action();
+			setPassword("");
+			setConfirm("");
+			toast.add({ title });
+			await refresh();
+		} catch (err) {
+			toast.add({ title: "Não foi possível concluir", description: err instanceof Error ? err.message : undefined, variant: "error" });
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	return (
+		<Section
+			icon={<LockKeyIcon size={20} weight="duotone" />}
+			title="Senha da caixa"
+			description="Com senha, esta caixa só abre depois de informá-la (vale por 12 horas neste navegador). Quem esquecer a senha ainda pode excluir a caixa na tela inicial. O servidor MCP não acessa caixas com senha."
+		>
+			<div className="grid gap-4 sm:grid-cols-2">
+				<Field label={locked ? "Nova senha" : "Senha"} htmlFor="mbx-password">
+					<input id="mbx-password" type="password" autoComplete="new-password" className={inputClass} value={password} onChange={(e) => setPassword(e.target.value)} />
+				</Field>
+				<Field label="Repita a senha" htmlFor="mbx-password2" hint={mismatch ? "As senhas não coincidem." : undefined}>
+					<input id="mbx-password2" type="password" autoComplete="new-password" className={inputClass} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+				</Field>
+			</div>
+			<div className="flex flex-wrap gap-2">
+				<Button
+					type="button"
+					variant="primary"
+					loading={busy}
+					disabled={password.length < 4 || password !== confirm}
+					onClick={() => run(() => api.setMailboxPassword(mailboxId, password), locked ? "Senha alterada" : "Senha definida")}
+				>
+					{locked ? "Alterar senha" : "Proteger com senha"}
+				</Button>
+				{locked && (
+					<>
+						<Button type="button" variant="secondary" disabled={busy} onClick={() => run(() => api.relockMailbox(mailboxId), "Caixa bloqueada")}>
+							Bloquear agora
+						</Button>
+						<Button type="button" variant="secondary" disabled={busy} onClick={() => run(() => api.removeMailboxPassword(mailboxId), "Senha removida")}>
+							Remover senha
+						</Button>
+					</>
+				)}
+			</div>
+		</Section>
+	);
+}
 
 export default function SettingsRoute() {
 	const { mailboxId } = useParams<{ mailboxId: string }>();
@@ -343,6 +410,8 @@ export default function SettingsRoute() {
 							</Callout>
 						)}
 					</Section>
+
+					{mailboxId && <PasswordSection mailboxId={mailboxId} locked={!!mailbox.locked} />}
 
 					{/* Assinatura */}
 					<Section icon={<SignatureIcon size={20} weight="duotone" />} title="Assinatura" description="Adicionada automaticamente ao final de novas mensagens, respostas e encaminhamentos.">

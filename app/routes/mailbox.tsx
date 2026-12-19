@@ -12,6 +12,7 @@ import AssistantPanel from "~/components/assistant/AssistantPanel";
 import { useAssistantStore } from "~/hooks/useAssistantStore";
 import Sidebar from "~/components/Sidebar";
 import { useGmailAutoSync } from "~/queries/gmail";
+import MailboxLockScreen from "~/components/MailboxLockScreen";
 import { useMailbox } from "~/queries/mailboxes";
 import { useUIStore } from "~/hooks/useUIStore";
 
@@ -22,9 +23,10 @@ export function meta({ params }: { params: { mailboxId?: string } }) {
 export default function MailboxRoute() {
 	const { mailboxId } = useParams<{ mailboxId: string }>();
 	// Prefetch mailbox data for child components
-	useMailbox(mailboxId);
+	const { data: mailbox } = useMailbox(mailboxId);
+	const needsPassword = !!mailbox?.locked && !mailbox.unlocked;
 	// Caixas com Gmail conectado sincronizam ao abrir e a cada poucos minutos.
-	useGmailAutoSync(mailboxId);
+	useGmailAutoSync(needsPassword ? undefined : mailboxId);
 	const prevMailboxIdRef = useRef<string | undefined>(undefined);
 	const { isSidebarOpen, closeSidebar, closePanel } = useUIStore();
 	const assistantOpen = useAssistantStore((s) => s.open);
@@ -41,6 +43,8 @@ export default function MailboxRoute() {
 		}
 		prevMailboxIdRef.current = mailboxId;
 	}, [mailboxId, closePanel, closeSidebar]);
+
+	if (needsPassword && mailboxId) return <MailboxLockScreen mailboxId={mailboxId} />;
 
 	return (
 		<div className="flex h-dvh overflow-hidden bg-kumo-surface">
