@@ -220,3 +220,23 @@ export function downloadFile(url: string, filename: string) {
 	link.click();
 	document.body.removeChild(link);
 }
+
+/** Decodifica "=?UTF-8?Q?Ita=C3=BA?=" (RFC 2047) de nomes em cabeçalhos; texto comum passa direto. */
+export function decodeMimeWords(s: string): string {
+	return s
+		.replace(/(\?=)\s+(=\?)/g, "$1$2") // espaço entre palavras codificadas não conta
+		.replace(/=\?([\w-]+)\?([QqBb])\?([^?]*)\?=/g, (m, charset: string, enc: string, text: string) => {
+			try {
+				const bytes =
+					enc.toUpperCase() === "B"
+						? Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
+						: Uint8Array.from(
+								text.replace(/_/g, " ").replace(/=([0-9A-Fa-f]{2})/g, (_x, h: string) => String.fromCharCode(parseInt(h, 16))),
+								(c) => c.charCodeAt(0),
+							);
+				return new TextDecoder(charset).decode(bytes);
+			} catch {
+				return m;
+			}
+		});
+}

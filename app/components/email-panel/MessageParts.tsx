@@ -1,6 +1,6 @@
 import { useState, type MouseEvent } from "react";
 import { Folders } from "shared/folders";
-import { formatDetailDate } from "~/lib/utils";
+import { decodeMimeWords, formatDetailDate } from "~/lib/utils";
 import EmailIframe from "~/components/EmailIframe";
 import { TrackingPanel } from "~/components/tracking/Tracking";
 import { useEmailTheme } from "~/hooks/useEmailTheme";
@@ -20,7 +20,7 @@ export function getSenderName(email: Email): string | null {
 		}
 		if (!from) return null;
 		const m = String(from).match(/^\s*"?([^"<]+?)"?\s*<[^>]+>/);
-		return m ? m[1].trim() : null;
+		return m ? decodeMimeWords(m[1].trim()) : null;
 	} catch {
 		return null;
 	}
