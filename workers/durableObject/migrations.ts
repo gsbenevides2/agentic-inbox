@@ -236,4 +236,12 @@ export const mailboxMigrations: Migration[] = [
             );
         `,
 	},
+	{
+		// Contagem de não lidos por pasta e agrupamento por conversa sem varrer a tabela inteira.
+		name: "12_add_unread_thread_indexes",
+		sql: `
+            CREATE INDEX IF NOT EXISTS idx_emails_folder_read ON emails(folder_id, read);
+            CREATE INDEX IF NOT EXISTS idx_emails_thread_date ON emails(thread_id, date DESC);
+        `,
+	},
 ];

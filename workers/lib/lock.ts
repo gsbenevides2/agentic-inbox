@@ -59,14 +59,26 @@ export async function listLockedIds(env: Env): Promise<Set<string>> {
 	return new Set(list.objects.map((o) => o.key.slice(LOCK_PREFIX.length).replace(/\.json$/, "")));
 }
 
+// Toda requisição de caixa passa por aqui; evita uma ida ao R2 a cada uma (5 s de cache por isolate,
+// invalidado de imediato nas mudanças feitas por este mesmo isolate).
+const protectedCache = new Map<string, { at: number; v: boolean }>();
 export async function isProtected(env: Env, mailboxId: string): Promise<boolean> {
-	return !!(await env.BUCKET.head(`${LOCK_PREFIX}${mailboxId}.json`));
+	const hit = protectedCache.get(mailboxId);
+	if (hit && Date.now() - hit.at < 5000) return hit.v;
+	const v = !!(await env.BUCKET.head(`${LOCK_PREFIX}${mailboxId}.json`));
+	if (protectedCache.size > 500) protectedCache.clear();
+	protectedCache.set(mailboxId, { at: Date.now(), v });
+	return v;
 }
 
-export const markProtected = (env: Env, mailboxId: string) => env.BUCKET.put(`${LOCK_PREFIX}${mailboxId}.json`, "{}");
+export const markProtected = (env: Env, mailboxId: string) => {
+	protectedCache.delete(mailboxId);
+	return env.BUCKET.put(`${LOCK_PREFIX}${mailboxId}.json`, "{}");
+};
 
 /** Desmarca a caixa; sem nenhuma caixa protegida sobrando, a senha também é apagada. */
 export async function unmarkProtected(env: Env, mailboxId: string) {
+	protectedCache.delete(mailboxId);
 	await env.BUCKET.delete(`${LOCK_PREFIX}${mailboxId}.json`);
 	if ((await listLockedIds(env)).size === 0) await removeVault(env);
 }

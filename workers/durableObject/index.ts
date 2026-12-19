@@ -241,7 +241,7 @@ export class MailboxDO extends DurableObject<Env> {
 			const result = this.ctx.storage.sql.exec(
 				`WITH
 				folder_emails AS (
-					SELECT *,
+					SELECT id, thread_id, subject, sender, recipient, date, read, starred, folder_id, in_reply_to, email_references,
 						COALESCE(in_reply_to, id) as draft_group_key
 					FROM emails
 					WHERE folder_id = (SELECT id FROM folders WHERE name = ?1 OR id = ?1 LIMIT 1)
@@ -268,10 +268,11 @@ export class MailboxDO extends DurableObject<Env> {
 					lp.id, lp.subject, lp.sender, lp.recipient, lp.date,
 					lp.read, lp.starred, lp.thread_id, lp.folder_id,
 					lp.in_reply_to, lp.email_references,
-					SUBSTR(lp.body, 1, 300) as snippet,
+					SUBSTR(b.body, 1, 300) as snippet,
 					ds.thread_count, ds.thread_unread_count, ds.participants
 				FROM latest_per_group lp
 				JOIN draft_stats ds ON lp.draft_group_key = ds.draft_group_key
+				JOIN emails b ON b.id = lp.id
 				WHERE lp.rn = 1
 				ORDER BY lp.date DESC
 				LIMIT ?2 OFFSET ?3`,
@@ -293,7 +294,7 @@ export class MailboxDO extends DurableObject<Env> {
 		const result = this.ctx.storage.sql.exec(
 			`WITH
 			folder_emails AS (
-				SELECT *,
+				SELECT id, thread_id, subject, sender, recipient, date, read, starred, folder_id, in_reply_to, email_references,
 					COALESCE(thread_id, id) as raw_thread_id,
 					${NORMALIZED_SUBJECT_SQL} as normalized_subject
 				FROM emails
@@ -312,7 +313,7 @@ export class MailboxDO extends DurableObject<Env> {
 			),
 			all_emails_with_conversation AS (
 				SELECT
-					e.*,
+					e.id, e.thread_id, e.sender, e.read, e.folder_id, e.date,
 					COALESCE(tc.conversation_id, COALESCE(e.thread_id, e.id)) as conversation_id
 				FROM emails e
 				LEFT JOIN thread_to_conversation tc
@@ -356,7 +357,7 @@ export class MailboxDO extends DurableObject<Env> {
 				lif.id, lif.subject, lif.sender, lif.recipient, lif.date,
 				lif.read, lif.starred, lif.thread_id, lif.folder_id,
 				lif.in_reply_to, lif.email_references,
-				SUBSTR(lif.body, 1, 300) as snippet,
+				SUBSTR(b.body, 1, 300) as snippet,
 				cs.thread_count, cs.thread_unread_count, cs.participants,
 				tr.delivery_status, tr.track_opens, tr.open_count,
 				CASE WHEN lmc.folder_id != (SELECT id FROM folders WHERE name = 'sent' LIMIT 1)
@@ -365,6 +366,7 @@ export class MailboxDO extends DurableObject<Env> {
 					THEN 1 ELSE 0 END as needs_reply,
 				CASE WHEN cs.has_draft > 0 THEN 1 ELSE 0 END as has_draft
 			FROM latest_in_folder lif
+			JOIN emails b ON b.id = lif.id
 			JOIN conversation_stats cs ON lif.conversation_id = cs.conversation_id
 			LEFT JOIN latest_message_per_conversation lmc
 				ON lmc.conversation_id = lif.conversation_id AND lmc.rn = 1
@@ -986,6 +988,21 @@ export class MailboxDO extends DurableObject<Env> {
 	 */
 	async suggestContacts(query: string, limit = 8): Promise<{ email: string; count: number }[]> {
 		const q = query.trim().toLowerCase();
+		// A varredura de 5000 linhas é cara; reaproveita o resultado por 60 s (digitar não reescaneia).
+		if (!this.#contacts || Date.now() - this.#contacts.at > 60_000) {
+			this.#contacts = { at: Date.now(), found: this.#scanContacts() };
+		}
+		const found = this.#contacts.found;
+		return [...found]
+			.filter(([email]) => !q || email.includes(q))
+			.sort((a, b) => (a[0].startsWith(q) ? 0 : 1) - (b[0].startsWith(q) ? 0 : 1) || b[1].count - a[1].count || a[1].order - b[1].order)
+			.slice(0, limit)
+			.map(([email, v]) => ({ email, count: v.count }));
+	}
+
+	#contacts?: { at: number; found: Map<string, { count: number; order: number }> };
+
+	#scanContacts() {
 		const rows = this.ctx.storage.sql
 			.exec<{ sender: string | null; recipient: string | null; cc: string | null; bcc: string | null }>(
 				"SELECT sender, recipient, cc, bcc FROM emails ORDER BY date DESC LIMIT 5000",
@@ -1001,11 +1018,7 @@ export class MailboxDO extends DurableObject<Env> {
 				}
 			}
 		}
-		return [...found]
-			.filter(([email]) => !q || email.includes(q))
-			.sort((a, b) => (a[0].startsWith(q) ? 0 : 1) - (b[0].startsWith(q) ? 0 : 1) || b[1].count - a[1].count || a[1].order - b[1].order)
-			.slice(0, limit)
-			.map(([email, v]) => ({ email, count: v.count }));
+		return found;
 	}
 
 	/**
