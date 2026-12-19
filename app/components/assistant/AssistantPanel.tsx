@@ -16,7 +16,7 @@ import {
 	SparkleIcon,
 	XIcon,
 } from "@phosphor-icons/react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import MarkdownIt from "markdown-it";
 import { AnimatePresence, motion } from "motion/react";
 import { springSnappy, springSoft } from "~/lib/motion";
@@ -216,6 +216,7 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 	const [full, setFull] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
 
+	const qc = useQueryClient();
 	const chat = useMutation({
 		mutationFn: ({ text, convId }: { text: string; convId: string }) =>
 			api.assistantChat(mailboxId!, {
@@ -223,7 +224,12 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 				userMessage: text,
 			}),
 		// A resposta volta para a conversa que a originou, mesmo que o usuário troque de conversa enquanto espera.
-		onSuccess: (turn, { convId }) => finishTurn(mailboxId!, convId, turn),
+		onSuccess: (turn, { convId }) => {
+			finishTurn(mailboxId!, convId, turn);
+			// O assistente pode ter mudado e-mails (lido/não lido, rascunhos): atualiza lista e contadores.
+			qc.invalidateQueries({ queryKey: ["emails"] });
+			qc.invalidateQueries({ queryKey: ["folders"] });
+		},
 		onError: (err, { convId }) =>
 			addError(mailboxId!, convId, err instanceof Error ? err.message : "Não foi possível obter a resposta."),
 	});
