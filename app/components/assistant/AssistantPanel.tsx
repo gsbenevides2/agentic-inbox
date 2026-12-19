@@ -18,6 +18,8 @@ import {
 } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import MarkdownIt from "markdown-it";
+import { AnimatePresence, motion } from "motion/react";
+import { springSnappy, springSoft } from "~/lib/motion";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useParams } from "react-router";
 import DraftCard from "~/components/assistant/DraftCard";
@@ -64,8 +66,16 @@ function HistoryList({
 	if (list.length === 0) return <p className="text-[13px] text-kumo-subtle">Nenhuma conversa ainda.</p>;
 	return (
 		<ul className="divide-y divide-kumo-line overflow-hidden rounded-xl ring-1 ring-kumo-line">
-			{list.map((c) => (
-				<li key={c.id} className={`flex items-center ${c.id === activeId ? "bg-kumo-brand/10" : "hover:bg-kumo-tint"}`}>
+			<AnimatePresence initial={false}>
+			{list.map((c, i) => (
+				<motion.li
+					key={c.id}
+					layout="position"
+					initial={{ opacity: 0, x: -12 }}
+					animate={{ opacity: 1, x: 0, transition: { ...springSoft, delay: Math.min(i * 0.03, 0.25) } }}
+					exit={{ opacity: 0, x: 40, height: 0, transition: { duration: 0.2 } }}
+					className={`flex items-center overflow-hidden transition-colors ${c.id === activeId ? "bg-kumo-brand/10" : "hover:bg-kumo-tint"}`}
+				>
 					<button type="button" onClick={() => onSelect(c.id)} className="min-w-0 flex-1 px-3 py-2.5 text-left">
 						<span className="block truncate text-[13px] font-medium text-kumo-default">{c.title || "Conversa"}</span>
 						<span className="block text-[11px] text-kumo-subtle">
@@ -83,8 +93,9 @@ function HistoryList({
 					>
 						<TrashIcon size={14} />
 					</button>
-				</li>
+				</motion.li>
 			))}
+			</AnimatePresence>
 		</ul>
 	);
 }
@@ -109,13 +120,16 @@ function MessageItem({ item, mailboxId }: { item: AssistantItem; mailboxId: stri
 			{item.trace && item.trace.length > 0 && (
 				<div className="flex flex-wrap gap-1">
 					{item.trace.map((label, i) => (
-						<span
+						<motion.span
 							key={i}
+							initial={{ opacity: 0, scale: 0.85 }}
+							animate={{ opacity: 1, scale: 1 }}
+							transition={{ ...springSnappy, delay: Math.min(i * 0.07, 0.4) }}
 							className="inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 py-0.5 text-[11px] text-kumo-subtle"
 						>
 							<CheckIcon size={10} weight="bold" />
 							{label}
-						</span>
+						</motion.span>
 					))}
 				</div>
 			)}
@@ -164,7 +178,7 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 
 	useEffect(() => {
 		const el = scrollRef.current;
-		if (el) el.scrollTop = el.scrollHeight;
+		if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
 	}, [items.length, chat.isPending]);
 
 	useEffect(() => {
@@ -191,6 +205,9 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 		}
 	};
 
+	// Chave da "tela" mostrada: trocar de histórico, vazio ou conversa dispara a transição.
+	const view = showHistory ? "history" : items.length === 0 ? "empty" : `chat-${chats?.activeId}`;
+
 	// Mobile: sempre tela cheia. No desktop: flutuante no canto ou acoplado à lateral.
 	const frame = full
 		? "fixed inset-0 z-50"
@@ -206,7 +223,12 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 	const col = full ? "mx-auto w-full max-w-3xl" : "";
 
 	return (
-		<aside
+		<motion.aside
+			layout
+			transition={springSoft}
+			initial={{ opacity: 0, y: 16, scale: 0.97 }}
+			animate={{ opacity: 1, y: 0, scale: 1 }}
+			exit={{ opacity: 0, y: 16, scale: 0.97 }}
 			aria-label="Assistente de IA"
 			className={`${frame} flex flex-col overflow-hidden bg-kumo-elevated text-kumo-default`}
 		>
@@ -252,6 +274,15 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 
 			<div ref={scrollRef} className="flex-1 overflow-y-auto">
 			<div className={`${col} space-y-4 px-3 py-4`}>
+				<AnimatePresence mode="wait" initial={false}>
+				<motion.div
+					key={view}
+					className="space-y-4"
+					initial={{ opacity: 0, y: 8 }}
+					animate={{ opacity: 1, y: 0 }}
+					exit={{ opacity: 0, y: -8 }}
+					transition={{ duration: 0.16 }}
+				>
 				{showHistory ? (
 					<HistoryList
 						list={chats?.list ?? []}
@@ -281,18 +312,39 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 						</div>
 					</div>
 				) : (
-					items.map((item) => <MessageItem key={item.id} item={item} mailboxId={mailboxId} />)
+					items.map((item) => (
+						<motion.div
+							key={item.id}
+							initial={{ opacity: 0, y: 12, scale: 0.97 }}
+							animate={{ opacity: 1, y: 0, scale: 1 }}
+							transition={springSoft}
+							// A mensagem do usuário "nasce" à direita; a do assistente, à esquerda.
+							style={{ transformOrigin: item.role === "user" ? "100% 100%" : "0% 100%" }}
+						>
+							<MessageItem item={item} mailboxId={mailboxId} />
+						</motion.div>
+					))
 				)}
+				</motion.div>
+				</AnimatePresence>
+				<AnimatePresence>
 				{chat.isPending && (
-					<div className="flex items-center gap-1.5 text-[12.5px] text-kumo-subtle" role="status">
+					<motion.div
+						key="typing"
+						initial={{ opacity: 0, y: 8 }}
+						animate={{ opacity: 1, y: 0 }}
+						exit={{ opacity: 0, y: -4 }}
+						transition={{ duration: 0.18 }}
+						className="flex items-center gap-1.5 text-[12.5px] text-kumo-subtle" role="status">
 						<span className="inline-flex gap-0.5">
 							<span className="h-1.5 w-1.5 animate-bounce rounded-full bg-kumo-subtle [animation-delay:-0.3s]" />
 							<span className="h-1.5 w-1.5 animate-bounce rounded-full bg-kumo-subtle [animation-delay:-0.15s]" />
 							<span className="h-1.5 w-1.5 animate-bounce rounded-full bg-kumo-subtle" />
 						</span>
 						Pensando e consultando a caixa…
-					</div>
+					</motion.div>
 				)}
+				</AnimatePresence>
 			</div>
 			</div>
 
@@ -314,16 +366,17 @@ export default function AssistantPanel({ placement, side }: { placement: Assista
 					aria-label="Mensagem para o assistente"
 					className="min-h-[40px] flex-1 resize-none rounded-xl bg-kumo-control px-3 py-2 text-[13.5px] text-kumo-default ring-1 ring-kumo-line placeholder:text-kumo-inactive focus:outline-none focus:ring-2 focus:ring-kumo-brand/60"
 				/>
-				<button
+				<motion.button
+					whileTap={{ scale: 0.88 }}
 					type="submit"
 					disabled={!input.trim() || chat.isPending}
 					aria-label="Enviar mensagem"
 					className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-kumo-brand text-white transition-opacity hover:opacity-90 disabled:opacity-40"
 				>
 					<PaperPlaneRightIcon size={16} weight="bold" />
-				</button>
+				</motion.button>
 				</div>
 			</form>
-		</aside>
+		</motion.aside>
 	);
 }
